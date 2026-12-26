@@ -2,6 +2,7 @@
 import { Editor, Node, Extension, mergeAttributes, getSchema } from '@tiptap/core';
 import { Plugin, PluginKey, TextSelection, NodeSelection } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
+import { Fragment, Slice } from '@tiptap/pm/model';
 import { closeHistory } from '@tiptap/pm/history';
 import { StarterKit } from '@tiptap/starter-kit';
 import { TextStyle, Color, FontFamily, FontSize } from '@tiptap/extension-text-style';
@@ -170,7 +171,16 @@ export function cleanHTML(html) {
   d.querySelectorAll('b').forEach(b => { if (/normal|400/.test(b.style.fontWeight)) b.replaceWith(...b.childNodes); });
   d.querySelectorAll('[style]').forEach(e => { for (const p of ['color', 'background', 'background-color', 'font-family', 'font-size', 'line-height']) e.style.removeProperty(p); });
   d.querySelectorAll('img').forEach(i => { const w = +i.getAttribute('width'), hh = +i.getAttribute('height'); if ((w && w < 3) || (hh && hh < 3)) i.remove(); i.removeAttribute('data-width'); });
+  blankLines(d);
   return d.body.innerHTML;
+}
+/** Pusta linia w innych programach to blok z samym <br> albo luźny <br> między blokami; tutaj to pusty akapit. */
+function blankLines(d) {
+  const BLOCK = /^(DIV|P|H[1-6]|UL|OL|TABLE|PRE|BLOCKQUOTE|HR|SECTION|ARTICLE)$/, next = (n, k) => { do n = n[k]; while (n && (n.nodeName === 'BR' || n.nodeName === '#comment' || n.nodeType === 3 && !n.data.trim())); return n; };
+  d.querySelectorAll('br.Apple-interchange-newline').forEach(b => b.remove());
+  d.querySelectorAll('div,p,h1,h2,h3,h4,h5,h6').forEach(e => { if (e.children.length === 1 && !e.textContent.trim() && !e.textContent.includes('\u00a0') && (e.firstElementChild.nodeName === 'BR' || e.firstElementChild.matches('span,b,i,font') && e.firstElementChild.innerHTML === '<br>')) e.replaceWith(d.createElement('p')); });
+  const loose = [...d.querySelectorAll('br')].filter(b => { const p = next(b, 'previousSibling'), n = next(b, 'nextSibling'); return (p || n) && (!p || BLOCK.test(p.nodeName)) && (!n || BLOCK.test(n.nodeName)); });
+  loose.forEach(b => b.replaceWith(d.createElement('p')));
 }
 /** pt: miejsce upuszczenia w oknie; bez niego plik staje obok kursora. */
 export const insertAtts = (ed, atts, pt) => ed.objs.add(atts, pt);
@@ -242,6 +252,9 @@ export function createRich(el, { doc, scroller, onchange, onstate }) {
     editorProps: {
       attributes: { spellcheck: String(S.set.spell), class: 'prose' },
       transformPastedHTML: cleanHTML,
+      // Każda linia to osobny akapit, także pusta; domyślnie edytor skleja kilka enterów w jeden.
+      clipboardTextParser: (text, $c) => { const s = $c.doc.type.schema, m = $c.marks(); return Slice.maxOpen(Fragment.from(text.split(/\r\n?|\n/).map(l => s.nodes.paragraph.create(null, l ? s.text(l, m) : null)))); },
+      clipboardTextSerializer: x => x.content.textBetween(0, x.content.size, '\n', n => n.type.name === 'hardBreak' ? '\n' : n.attrs.name || ''),
       handlePaste(view, e) {
         const cd = e.clipboardData; if (!cd || !plainPasteWanted(cd)) { later(); return false; }
         const files = [...cd.files]; pastedAtts(files).then(a => insertAtts(ed, a)); return true;
