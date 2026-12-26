@@ -2,7 +2,8 @@ import { call, callFiles, on } from './host.js';
 import { h, uid, debounce, basename, ext, fold, IMG, TEXT } from './util.js';
 import { icon, btn, menu, closeMenu, toast, ask, confirmBox, promptBox, dialog, flash as flashEl } from './ui.js';
 import { t, setLang, plural, lang } from './i18n.js';
-import { applyTheme, onSystemTheme } from './themes.js';
+import { applyTheme, onSystemTheme, themeIds } from './themes.js';
+import './brand.js';
 import { S, boot, setFail, newMeta, writeNote, readNote, patchNote, saveIndex, saveSettings, saveLayouts, saveDrafts, live, docText, nameOf, settled } from './store.js';
 import { A } from './app.js';
 import { Stack, past, swap, changedIds } from './undo.js';
@@ -414,9 +415,12 @@ const lists = A.lists = all => { renderNav(); renderList(); drawTabs(); drawLayo
 
 /* ================= pusty ekran ================= */
 function home() {
-  const rec = live().sort((a, b) => b.modified - a.modified).slice(0, 6), b = (ic, k, key, fn) => h('button.hb', { type: 'button', onclick: fn }, icon(ic, 20), h('b', null, t(k)), h('kbd', null, key));
-  return h('div.home', null, h('div', null, h('h1', null, t('homeTitle')), h('div.hbs', null, b('note', 'newNote', 'Ctrl+N', () => A.newNote()), b('code', 'newCode', 'Ctrl+Shift+N', () => A.newNote({ kind: 'code' })), b('folder', 'openFile', 'Ctrl+O', openDialog)), h('p', null, t('homeDrop')),
-    rec.length ? [h('h2', null, t('recent')), h('div.hr', null, rec.map(n => h('button', { type: 'button', onclick: () => A.openNote(n.id) }, h('b', null, nameOf(n)), h('span', null, n.snippet || ' '))))] : ''));
+  const rec = live().sort((a, b) => b.modified - a.modified).slice(0, 8);
+  return h('div.home', null, Brand.start({
+    logo: 'logo.svg', name: 'NotesOmega', tagline: t('homeTitle'), drop: t('homeDrop'), recentTitle: t('recent'), recentEmpty: t('homeNone'),
+    cards: [{ icon: 'note', label: t('newNote'), key: 'Ctrl+N', fn: () => A.newNote() }, { icon: 'code', label: t('newCode'), key: 'Ctrl+Shift+N', fn: () => A.newNote({ kind: 'code' }) }, { icon: 'folder', label: t('openFile'), key: 'Ctrl+O', fn: openDialog }],
+    recent: rec.map(n => ({ icon: n.kind === 'code' ? 'code' : 'note', name: nameOf(n), dir: n.snippet, time: Brand.when(n.modified), open: () => A.openNote(n.id) })),
+  }).el);
 }
 
 /* ================= paleta poleceń ================= */
@@ -424,7 +428,7 @@ function commands() {
   const v = A.view(), c = (ic, label, fn, key) => ({ ic, label, fn, key });
   return [c('note', t('newNote'), () => A.newNote(), 'Ctrl+N'), c('code', t('newCode'), () => A.newNote({ kind: 'code' }), 'Ctrl+Shift+N'), c('folder', t('openFile'), openDialog, 'Ctrl+O'), c('export', t('importMd'), importFile), c('zip', t('impZip'), A.importPack), c('export', t('expZip'), () => A.exportBox()), ...Object.keys(TPL).map(k => c('tpl', `${t('newFrom')}: ${t(k)}`, () => fromTpl(k))), c('star', t('saveLayout'), saveLayout, 'Ctrl+Shift+D'), ...S.layouts.map(l => c('layers', `${t('layoutOpen')}: ${l.name}`, () => openLayout(l))),
     v && c('export', t('export'), () => exportMenu($.stR)), v?.meta && c('history', t('history'), () => historyBox(v.id)), v?.code && c('wand', t('formatDoc'), formatNow, 'Alt+Shift+F'), c('undoTrash', t('reopen'), reopen, 'Ctrl+Shift+T'), c('cols', t('splitRight'), () => setSplit('cols'), 'Ctrl+\\'), c('rows', t('splitDown'), () => setSplit('rows')), A.split && c('x', t('splitOff'), () => setSplit('')),
-    c('panel', t('sidebar'), () => toggle('sidebar'), 'F8'), c('outline', t('outline'), () => toggle('outline'), 'F9'), c('focus', t('focusMode'), focusMode, 'F11'), ...['system', 'grafit', 'noc', 'fiord', 'las', 'sliwka', 'jasny', 'papier', 'kontrast'].map(x => c('palette', `${t('theme')}: ${x === 'system' ? t('themeSystem') : t('th_' + x)}`, () => { S.set.theme = x; saveSettings(); A.apply('theme'); })), c('settings', t('settings'), () => openSettings(), 'Ctrl+,'), c('keys', t('shortcuts'), () => openSettings('keys'), 'F1'), c('info', t('sAbout'), () => openSettings('about'))].filter(Boolean);
+    c('panel', t('sidebar'), () => toggle('sidebar'), 'F8'), c('outline', t('outline'), () => toggle('outline'), 'F9'), c('focus', t('focusMode'), focusMode, 'F11'), ...['system', ...themeIds].map(x => c('palette', `${t('theme')}: ${x === 'system' ? t('themeSystem') : t('th_' + x)}`, () => { S.set.theme = x; saveSettings(); A.apply('theme'); })), c('settings', t('settings'), () => openSettings(), 'Ctrl+,'), c('keys', t('shortcuts'), () => openSettings('keys'), 'F1'), c('info', t('sAbout'), () => openSettings('about'))].filter(Boolean);
 }
 function palette() {
   let rows = [], cur = 0, seq = 0;
@@ -461,7 +465,7 @@ function findBar(rep) {
 function theme() { const back = applyTheme(S.set.theme, S.set.accent); call('win.back', back, S.set.lang); }
 A.apply = k => {
   const s = S.set, st = document.documentElement.style, q = f => f ? `"${f}", ` : '';
-  if (!k || k === 'lang') { setLang(s.lang); }
+  if (!k || k === 'lang') { setLang(s.lang); Brand.setLang(s.lang); }
   if (!k || k === 'theme' || k === 'accent' || k === 'lang') theme();
   if (!k || k === 'uiScale') call('zoom', s.uiScale);
   st.setProperty('--ui-font', q(s.uiFont) + '"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif'); st.setProperty('--note-font', q(s.noteFont) + 'var(--ui-font)'); st.setProperty('--note-size', s.noteSize + 'px'); st.setProperty('--lh', s.lineHeight);

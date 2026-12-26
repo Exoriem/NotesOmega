@@ -14,7 +14,7 @@ Pobierz `NotesOmega.exe` z [wydań](https://github.com/Exoriem/NotesOmega/releas
 - **Kod:** rozpoznawanie języka, kolory składni, formatowanie i osobne wcięcia dla każdego języka
 - **Cofanie:** Ctrl+Z w notatkach, na liście, w układach i w ustawieniach; do tego historia wersji
 - **Eksport i import:** PDF, HTML, Markdown, TXT oraz paczki ZIP z notatkami i załącznikami
-- **Wygląd:** 8 motywów, własny kolor akcentu i czcionki, polski i angielski
+- **Wygląd:** 10 motywów, własny kolor akcentu i czcionki, polski i angielski
 
 Lista skrótów: **F1**.
 

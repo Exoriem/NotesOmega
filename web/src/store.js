@@ -3,7 +3,7 @@ import { debounce, uid } from './util.js';
 import { t } from './i18n.js';
 
 export const DEFAULTS = {
-  lang: 'pl', theme: 'grafit', accent: '', uiFont: '', uiScale: 1,
+  lang: 'pl', theme: 'ciemny', accent: '', uiFont: '', uiScale: 1,
   noteFont: '', noteSize: 16, lineHeight: 1.6, width: 'full', minimap: true, bigQuiet: false, spell: true, toolbar: true, layoutBar: true, statusBar: true,
   codeFont: 'Cascadia Code', codeSize: 14, ligatures: false, lineNumbers: true, wrap: false, fmtOnSave: false,
   langs: { JavaScript: { size: 2 }, TypeScript: { size: 2 }, HTML: { size: 2 }, CSS: { size: 2 }, JSON: { size: 2 }, YAML: { size: 2 }, Markdown: { size: 2, wrap: true }, Python: { size: 4 }, Java: { size: 4 }, 'C#': { size: 4 }, 'C++': { size: 4 }, PHP: { size: 4 }, Go: { size: 4, tabs: true }, Rust: { size: 4 }, Lua: { size: 4, tabs: true }, SQL: { size: 4 } },
@@ -32,6 +32,10 @@ export async function boot() {
   if (!b.settings) S.set.lang = 'pl';
   if (!(st.v >= 2)) { // 1.1: tekst na całą szerokość i jedna kopia każdego pliku
     S.set.width = 'full'; S.set.v = 2; saveSettings(); await call('att.dedupe', 300 * 1048576).catch(() => {});
+  }
+  if (!(st.v >= 3)) { // 1.4: motywy i akcenty wspólne z pozostałymi programami
+    const ac = { '#f2762e': '#f97f2c', '#3fa35b': '#2b9a57', '#12a594': '#0e9384', '#3b82f6': '#2f7de1' };
+    if (S.set.theme === 'grafit') S.set.theme = 'ciemny'; S.set.accent = ac[S.set.accent] || S.set.accent; S.set.v = 3; saveSettings();
   }
   S.layouts = get('layouts') || []; S.drafts = get('drafts') || {};
   const ix = get('index');

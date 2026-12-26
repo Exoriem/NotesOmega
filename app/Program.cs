@@ -121,7 +121,7 @@ namespace NotesOmega
         public string DataDir;
         public int X = int.MinValue, Y, W = 1240, H = 800;
         public bool Maximized, Tray, Top;
-        public string Back = "#26272b";
+        public string Back = "#161616";
         public string Lang = "";
         public string Hotkey = "Win+Alt+N";
 

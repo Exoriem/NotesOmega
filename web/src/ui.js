@@ -71,7 +71,7 @@ export function dialog(cls, build, onclose) {
   const close = v => { if (!d.isConnected) return; d.close(); d.remove(); if (prev?.isConnected && prev !== document.body) prev.focus({ preventScroll: true }); else A.view?.()?.focus(); onclose?.(v); };
   d.append(...[build(close)].flat().filter(Boolean));
   d.addEventListener('cancel', e => { e.preventDefault(); close(null); });
-  d.addEventListener('mousedown', e => { if (e.target === d) close(null); });
+  d.addEventListener('mousedown', e => { if (e.target === d && cls !== 'settings') close(null); });
   document.body.append(d); d.showModal();
   return close;
 }
