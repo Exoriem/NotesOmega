@@ -3,8 +3,9 @@ import { h, ext } from './util.js';
 import { icon, menu, btn, toast } from './ui.js';
 import { t } from './i18n.js';
 import { past } from './undo.js';
-import { S } from './store.js';
+import { S, fileBook } from './store.js';
 import { A } from './app.js';
+import { pickColor } from './color.js';
 import { editLink, pickFiles, nowText } from './rich.js';
 
 const COLORS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'gray'];
@@ -27,8 +28,7 @@ const sep = () => h('span.tsep');
 function colorMenu(at, kind) {
   const ed = E(), hl = kind === 'hl', pre = hl ? '--hl-' : '--tc-', cur = hl ? ed.getAttributes('highlight').color : ed.getAttributes('textStyle').color;
   const set = c => { const k = ed.chain().focus(); (hl ? c ? k.setHighlight({ color: c }) : k.unsetHighlight() : c ? k.setColor(c) : k.unsetColor()).run(); };
-  const inp = h('input', { type: 'color', value: /^#/.test(cur || '') ? cur : '#e5484d', hidden: true, onchange: () => { set(inp.value); inp.remove(); } });
-  menu(at, [{ label: t(hl ? 'noHl' : 'defColor'), checked: !cur, action: () => set(null) }, '-', ...COLORS.map(c => ({ label: t('c_' + c), swatch: `var(${pre}${c})`, checked: cur === `var(${pre}${c})`, action: () => set(`var(${pre}${c})`) })), '-', { label: t('custom'), icon: 'palette', action: () => { document.body.append(inp); inp.click(); } }]);
+  menu(at, [{ label: t(hl ? 'noHl' : 'defColor'), checked: !cur, action: () => set(null) }, '-', ...COLORS.map(c => ({ label: t('c_' + c), swatch: `var(${pre}${c})`, checked: cur === `var(${pre}${c})`, action: () => set(`var(${pre}${c})`) })), '-', { label: t('custom'), icon: 'palette', action: async () => { const c = await pickColor(cur); if (c && !ed.isDestroyed) set(c); } }]);
 }
 function rich(el) {
   const run = f => () => { const ed = E(); if (ed) f(ed.chain().focus()).run(); };
@@ -77,7 +77,8 @@ export async function formatNow() {
 }
 function code(el) {
   const v = () => A.view()?.code, lg = drop('', t('language'), langMenu, '.w2'), wr = btn('wrap', t('wrap'), () => { v().set({ wrap: !v().opts.wrap }); A.viewState(A.view()); }), ind = drop('', t('indent'), indentMenu);
+  const nb = drop('', t('fileBook'), at => A.bookMenu([A.view().path], at), '.w2.nbk'); nb.prepend(icon('notebook', 14));
   const sv = h('button.b.small', { type: 'button', onmousedown: e => e.preventDefault(), onclick: () => A.save() }, icon('save', 14), t('save'));
-  el.append(btn('undo', t('undo') + ' (Ctrl+Z)', () => A.undoNote()), btn('redo', t('redo') + ' (Ctrl+Y)', () => A.undoNote(true)), sep(), lg, ind, wr, btn('search', t('find') + ' (Ctrl+F)', () => v().find()), sep(), h('button.b.small', { type: 'button', title: t('formatDocTip'), onmousedown: e => e.preventDefault(), onclick: formatNow }, icon('wand', 14), t('formatDoc')), h('span.grow'), sv);
-  return x => { const o = x.code.opts; lg.set((o.lang || t('plain')) + (o.auto ? ' (auto)' : '')); ind.set(t(o.tabs ? 'tabsI' : 'spaces', { n: o.size })); wr.classList.toggle('on', !!o.wrap); sv.hidden = x.kind !== 'file'; sv.classList.toggle('primary', !!x.dirty); };
+  el.append(btn('undo', t('undo') + ' (Ctrl+Z)', () => A.undoNote()), btn('redo', t('redo') + ' (Ctrl+Y)', () => A.undoNote(true)), sep(), lg, ind, wr, btn('search', t('find') + ' (Ctrl+F)', () => v().find()), sep(), h('button.b.small', { type: 'button', title: t('formatDocTip'), onmousedown: e => e.preventDefault(), onclick: formatNow }, icon('wand', 14), t('formatDoc')), h('span.grow'), nb, sv);
+  return x => { const o = x.code.opts; lg.set((o.lang || t('plain')) + (o.auto ? ' (auto)' : '')); ind.set(t(o.tabs ? 'tabsI' : 'spaces', { n: o.size })); wr.classList.toggle('on', !!o.wrap); sv.hidden = nb.hidden = x.kind !== 'file'; if (!nb.hidden) nb.set(fileBook(x.path)?.name || t('noNotebook')); sv.classList.toggle('primary', !!x.dirty); };
 }

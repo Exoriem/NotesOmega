@@ -1,6 +1,6 @@
 // Edytor notatek (Tiptap / ProseMirror).
-import { Editor, Node, Extension, mergeAttributes, getSchema } from '@tiptap/core';
-import { Plugin, PluginKey, TextSelection, NodeSelection } from '@tiptap/pm/state';
+import { Editor, Node, Extension, InputRule, mergeAttributes, getSchema } from '@tiptap/core';
+import { Plugin, PluginKey, Selection, TextSelection, NodeSelection } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { Fragment, Slice } from '@tiptap/pm/model';
 import { closeHistory } from '@tiptap/pm/history';
@@ -64,19 +64,123 @@ const FileNode = Node.create({
 
 /* ---------- blok kodu ---------- */
 export const langItems = (cur, pick) => [{ label: t('autoLang'), checked: !cur, action: () => pick(null) }, { label: t('plain'), checked: cur === 'plaintext', action: () => pick('plaintext') }, '-', ...Object.entries(LANGS).map(([id, [l]]) => ({ label: l, alias: id, checked: cur === id, action: () => pick(id) }))];
+/** Zaznaczone linijki: bloki tekstu, których dotyka zaznaczenie. */
+function linesIn(doc, { from, to }) {
+  const out = []; doc.nodesBetween(from, to, (n, pos) => { if (!n.isTextblock) return true; if (!out.length || to > pos + 1 || from === to) out.push({ n, pos }); return false; }); return out;
+}
+/** Wszystkie zaznaczone linijki trafiają do jednego bloku kodu; z listy znikają tylko zaznaczone punkty. */
+function toCode(tr, type, attrs) {
+  const doc = tr.doc, ls = linesIn(doc, tr.selection); if (!ls.length) return false;
+  const $a = doc.resolve(ls[0].pos + 1), $z = doc.resolve(ls.at(-1).pos + 1), end = ls.at(-1).pos + ls.at(-1).n.nodeSize;
+  let d = Math.min($a.sharedDepth($z.pos), $a.depth - 1); while (d > 0 && !$a.node(d).canReplaceWith($a.index(d), $z.index(d) + 1, type)) d--;
+  for (const $p of [$a, $z]) for (let k = d + 1; k < $p.depth; k++) if ($p.node(k).type.spec.tableRole) return false; // kilka komórek tabeli zostaje po staremu
+  /** Kopia węzła bez zaznaczonych linijek; null, gdy nic nie zostało. */
+  const rest = (n, pos, keep) => {
+    if (n.isTextblock || n.isLeaf) return keep(pos, pos + n.nodeSize) ? n : null;
+    const kids = []; let first = -1; n.forEach((c, off, i) => { const x = rest(c, pos + 1 + off, keep); if (x) { if (first < 0) first = i; kids.push(x); } });
+    return kids.length ? n.type.createAndFill(n.type.name === 'orderedList' ? { ...n.attrs, start: (n.attrs.start || 1) + first } : n.attrs, kids) : null;
+  };
+  const A = $a.posAtIndex($a.index(d), d), Z = $z.posAtIndex($z.index(d) + 1, d), text = ls.map(({ n }) => n.textBetween(0, n.content.size, null, x => x.type.name === 'hardBreak' ? '\n' : '')).join('\n');
+  const before = rest($a.node(d).child($a.index(d)), A, (p, e) => e <= ls[0].pos), after = rest($z.node(d).child($z.index(d)), $z.posAtIndex($z.index(d), d), p => p >= end);
+  closeHistory(tr).replaceWith(A, Z, [before, type.create(attrs, text ? type.schema.text(text) : null), after].filter(Boolean));
+  tr.setSelection(TextSelection.create(tr.doc, A + (before?.nodeSize || 0) + 1 + text.length)); return true;
+}
+/** Odwrotnie: każda linijka kodu to znowu osobny akapit. */
+function fromCode(tr, ls) {
+  const { paragraph } = tr.doc.type.schema.nodes, z = ls.at(-1), from = tr.steps.length;
+  closeHistory(tr); for (const { n, pos } of [...ls].reverse()) tr.replaceWith(pos, pos + n.nodeSize, n.textContent.split('\n').map(l => paragraph.create(null, l ? paragraph.schema.text(l) : null)));
+  tr.setSelection(Selection.near(tr.doc.resolve(tr.mapping.slice(from).map(z.pos + z.n.nodeSize)), -1)); return true;
+}
 const Code = CodeBlockLowlight.extend({
+  addCommands() {
+    const set = (attrs, can, tr, commands) => { if (!can) return true; return toCode(tr, this.type, attrs) || commands.setNode(this.name, attrs); };
+    return {
+      setCodeBlock: attrs => ({ tr, dispatch, commands }) => set(attrs, dispatch, tr, commands),
+      toggleCodeBlock: attrs => ({ tr, dispatch, commands }) => { const ls = linesIn(tr.doc, tr.selection); return ls.length && ls.every(l => l.n.type === this.type) ? !dispatch || fromCode(tr, ls) : set(attrs, dispatch, tr, commands); },
+    };
+  },
   addKeyboardShortcuts() { const p = this.parent?.(); if (p) delete p['Mod-Alt-c']; return { ...p, 'Mod-Shift-k': () => this.editor.commands.toggleCodeBlock() }; },
   addNodeView() {
     return ({ node, editor, getPos }) => {
       const code = h('code', { spellcheck: false }), lb = h('button.cb-lang', { type: 'button', title: t('language') }), cp = h('button.ib', { type: 'button', title: t('copy') }, icon('copy', 14));
-      const dom = h('div.cb', null, h('div.cb-bar', { contenteditable: 'false' }, lb, cp), h('pre', null, code));
+      const dom = h('div.cb', null, h('div.cb-bar', { contenteditable: 'false' }, lb, cp), h('pre', null, code)), bar = dom.firstChild;
       const paint = () => { const l = normLang(node.attrs.language); lb.textContent = l ? l === 'plaintext' ? t('plain') : langLabel(l) : (x => x ? langLabel(x) + ' (auto)' : 'auto')(detect(node.textContent)); };
-      lb.onmousedown = cp.onmousedown = e => e.preventDefault();
+      bar.onmousedown = e => { e.preventDefault(); const p = getPos(); if (p != null && !lb.contains(e.target) && !cp.contains(e.target)) { editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, p + 1))); editor.view.focus(); } };
       lb.onclick = () => menu(lb, langItems(normLang(node.attrs.language), l => { const p = getPos(); if (p != null) editor.view.dispatch(editor.state.tr.setNodeMarkup(p, null, { language: l })); }), { filter: t('pickLang'), icons: false });
       cp.onclick = () => navigator.clipboard.writeText(node.textContent).then(() => toast(t('copied')));
       paint();
-      return { dom, contentDOM: code, update: n => { if (n.type !== node.type) return false; node = n; paint(); return true; }, stopEvent: e => lb.contains(e.target) || cp.contains(e.target), ignoreMutation: m => m.type !== 'selection' && !code.contains(m.target) };
+      return { dom, contentDOM: code, update: n => { if (n.type !== node.type) return false; node = n; paint(); return true; }, stopEvent: e => bar.contains(e.target),
+        // Pomijamy tylko pasek i własne atrybuty. Gdy przeglądarka dopisze coś obok <code>, edytor musi to zobaczyć i naprawić, inaczej blok przestaje reagować na pisanie.
+        ignoreMutation: m => m.type !== 'selection' && (bar.contains(m.target) || m.type === 'attributes' && !code.contains(m.target)) };
     };
+  },
+});
+
+/* Blok kodu to osobna przestrzeń: kursor i zaznaczenie nie przechodzą przez jego granicę (wychodzi się kliknięciem), a tekst z obu stron się nie łączy. */
+const isCode = n => n?.type.name === 'codeBlock', codeAt = $p => isCode($p.parent) ? $p.before() : null;
+/** Najbliższe miejsce na kursor poza blokami kodu. */
+function outside(doc, pos, dir) {
+  for (let p = pos; p >= 0 && p <= doc.content.size;) { const s = Selection.findFrom(doc.resolve(p), dir, true); if (!s) return null; const c = codeAt(s.$head); if (c == null) return s.head; p = dir > 0 ? c + s.$head.parent.nodeSize : c; }
+  return null;
+}
+/** Miejsce na tekst przed blokiem kodu, nad którym nic nie ma. */
+export function roomAbove(ed, pos = 0) { const { state, view } = ed; if (!isCode(state.doc.nodeAt(pos))) return false; const tr = state.tr.insert(pos, state.schema.nodes.paragraph.create()); view.dispatch(tr.setSelection(TextSelection.create(tr.doc, pos + 1))); return true; }
+const Island = Extension.create({
+  name: 'codeIsland', priority: 1000,
+  addProseMirrorPlugins() {
+    const ed = this.editor; let keys = false, drag = false;
+    // Podczas ciągnięcia myszą zaznacza przeglądarka, a granicę bloku wyrównujemy po puszczeniu przycisku.
+    const press = (view, e) => {
+      drag = true; const own = e.target.closest?.('.cb'); if (own) { own.classList.add('own'); view.dom.classList.add('cb-drag'); }
+      addEventListener('mouseup', () => {
+        drag = false; own?.classList.remove('own'); view.dom.classList.remove('cb-drag');
+        setTimeout(() => { if (view.isDestroyed || drag) return; const { selection: s, tr } = view.state, f = s instanceof TextSelection && !s.empty && fix(view, s.$anchor, s.$head); if (f && !f.eq(s)) view.dispatch(tr.setSelection(f)); }, 30);
+      }, { capture: true, once: true });
+    };
+    const fix = (view, $a, $h) => {
+        if (drag) return null;
+        const { doc, selection: cur } = view.state; if ($a.doc !== doc || !(cur instanceof TextSelection)) return null;
+        const at = p => TextSelection.create(doc, p), a = codeAt($a), b = codeAt($h), was = codeAt(cur.$anchor), edge = (c, p) => p <= c ? c + 1 : c + doc.nodeAt(c).nodeSize - 1;
+        const past = (c, dir) => outside(doc, dir > 0 ? c + doc.nodeAt(c).nodeSize : c, dir);
+        if ($a.pos === $h.pos) {
+          if (!keys || b === was) return null;
+          if (was != null) return at(edge(was, $h.pos));
+          return at(past(b, $h.pos > cur.head ? 1 : -1) ?? cur.head);
+        }
+        if (a != null) return a === b ? null : TextSelection.create(doc, $a.pos, edge(a, $h.pos));
+        if (b == null) return null;
+        const fwd = $h.pos > $a.pos, p = keys ? past(b, $h.pos > cur.head ? 1 : -1) : past(b, fwd ? -1 : 1);
+        return TextSelection.create(doc, $a.pos, p == null ? keys ? cur.head : $a.pos : keys || (fwd ? p >= $a.pos : p <= $a.pos) ? p : $a.pos);
+    };
+    return [new Plugin({ props: {
+      createSelectionBetween: fix,
+      handleKeyDown(view, e) {
+        const { state } = view, { $from, empty, $anchor, $head } = state.selection, c = codeAt($from), mod = (e.ctrlKey || e.metaKey) && !e.altKey;
+        if (mod && !e.shiftKey && e.code === 'KeyA' && c != null && codeAt($head) === c && codeAt($anchor) === c) { view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, $from.start(), $from.end()))); return true; }
+        const del = e.key === 'Delete', dir = del ? 1 : -1; if (!del && e.key !== 'Backspace' || !empty || !$from.parent.isTextblock) return false;
+        if ($from.parentOffset !== (del ? $from.parent.content.size : 0)) return false;
+        if (c != null) return del || $from.parent.content.size > 0; // pusty blok Backspace zamienia w zwykły tekst
+        if (!$from.depth) return false;
+        const p = del ? $from.after() : $from.before(), $p = state.doc.resolve(p); if (!isCode(del ? $p.nodeAfter : $p.nodeBefore)) return false;
+        const other = del ? $from.before() : $from.after(), to = outside(state.doc, other, -dir); // pusty wiersz przy bloku znika, a kursor zostaje po tej samej stronie
+        if (!$from.parent.content.size && to != null && $p.parent.childCount > 1) { const tr = state.tr.delete($from.before(), $from.after()); view.dispatch(tr.setSelection(TextSelection.create(tr.doc, tr.mapping.map(to))).scrollIntoView()); }
+        return true;
+      },
+      handleDrop(view, e, slice) {
+        const to = view.posAtCoords({ left: e.clientX, top: e.clientY }); if (!to) return false; const c = codeAt(view.state.doc.resolve(to.pos));
+        if (view.dragging) return codeAt(view.state.selection.$from) !== c; // przeciąganie przez granicę bloku nic nie robi
+        const txt = e.dataTransfer?.getData('text/plain'); if (c == null || !txt || e.dataTransfer.files.length) return false;
+        view.dispatch(view.state.tr.insertText(txt.replace(/\r\n?/g, '\n'), to.pos)); return true;
+      },
+      handleDOMEvents: {
+        keydown() { keys = true; drag = false; return false; },
+        mousedown(view, e) {
+          keys = false; if (!e.button) press(view, e); if (e.target !== view.dom || e.button) return false; // klik w pusty odstęp nad blokiem kodu, przed którym nie ma tekstu
+          let hit = null; view.state.doc.forEach((n, pos, i) => { const r = view.nodeDOM(pos)?.getBoundingClientRect?.(); if (r && isCode(n) && e.clientY < r.top && (i === 0 || isCode(view.state.doc.child(i - 1)) && e.clientY > view.nodeDOM(pos - view.state.doc.child(i - 1).nodeSize).getBoundingClientRect().bottom)) hit ??= pos; });
+          if (hit == null) return false; e.preventDefault(); roomAbove(ed, hit); view.focus(); return true;
+        },
+      },
+    } })];
   },
 });
 
@@ -232,11 +336,31 @@ export async function settle(ed, silent) { await localize(ed); if (!ed.isDestroy
 /** Podmienia całą treść razem z obrazkami (historia wersji). */
 export function setDoc(ed, doc) { const n = ed.schema.nodeFromJSON(doc), tr = closeHistory(ed.state.tr); tr.replaceWith(0, tr.doc.content.size, n.content).setDocAttribute('objects', doc.attrs?.objects || null); ed.view.dispatch(tr); settle(ed); } // jeden krok cofania
 
+/** „- [ ] ” jak w Markdownie: po „- ” jest już punkt listy, więc „[ ] ” zamienia ten punkt na zadanie (sam TaskItem działa tylko w zwykłym akapicie). */
+const Task = TaskItem.extend({
+  addInputRules() {
+    return [...this.parent(), new InputRule({ find: /^\s*\[([ xX]?)\]\s$/, handler: ({ state, range, match }) => {
+      const { tr } = state, $f = tr.doc.resolve(range.from), d = $f.depth - 1, { listItem, taskList } = state.schema.nodes;
+      if (d < 1 || $f.node(d).type !== listItem || $f.index(d) !== 0) return null;
+      const list = $f.node(d - 1), i = $f.index(d - 1), at = $f.before(d - 1), before = [], after = [];
+      list.forEach((n, _, k) => { if (k < i) before.push(n); else if (k > i) after.push(n); });
+      tr.delete(range.from, range.to);
+      const item = this.type.create({ checked: /x/i.test(match[1]) }, tr.doc.resolve(range.from).node(d).content), out = [taskList.create(null, item)];
+      if (before.length) out.unshift(list.copy(Fragment.from(before)));
+      if (after.length) out.push(list.type.create(list.type.name === 'orderedList' ? { ...list.attrs, start: (list.attrs.start || 1) + i + 1 } : list.attrs, after));
+      tr.replaceWith(at, at + tr.doc.nodeAt(at).nodeSize, out);
+      const pos = at + (before.length ? out[0].nodeSize : 0);
+      tr.setSelection(TextSelection.create(tr.doc, pos + 3)); // lista → zadanie → akapit
+      for (const p of [pos + out[before.length ? 1 : 0].nodeSize, pos]) { const $p = tr.doc.resolve(p); if ($p.nodeBefore?.type === taskList && $p.nodeAfter?.type === taskList) tr.join(p); } // sąsiednie zadania w jedną listę
+    } })];
+  },
+});
+
 const safeHref = u => /^(https?:|mailto:)/i.test(u);
 const extensions = () => [
   Doc, StarterKit.configure({ document: false, codeBlock: false, heading: { levels: [1, 2, 3, 4] }, link: { openOnClick: false, autolink: true, linkOnPaste: true, defaultProtocol: 'https', HTMLAttributes: { rel: 'noopener', target: null } }, dropcursor: { color: 'var(--accent)', width: 2 } }),
-  TextStyle, Color, FontFamily, FontSize, Highlight.configure({ multicolor: true }), TextAlign.configure({ types: ['heading', 'paragraph'] }), Subscript, Superscript, TaskList, TaskItem.configure({ nested: true, a11y: { checkboxLabel: () => t('task') } }),
-  TableKit.configure({ table: { resizable: true, cellMinWidth: 60 } }), Code.configure({ lowlight, enableTabIndentation: true, tabSize: 2 }),
+  TextStyle, Color, FontFamily, FontSize, Highlight.configure({ multicolor: true }), TextAlign.configure({ types: ['heading', 'paragraph'] }), Subscript, Superscript, TaskList, Task.configure({ nested: true, a11y: { checkboxLabel: () => t('task') } }),
+  TableKit.configure({ table: { resizable: true, cellMinWidth: 60 } }), Code.configure({ lowlight, enableTabIndentation: true, tabSize: 2, exitOnTripleEnter: false, exitOnArrowDown: false, exitOnArrowUp: false }), Island,
   ImageNode, FileNode, Find, Slash, Placeholder.configure({ placeholder: () => t('startWriting') }),
 ];
 let schema;

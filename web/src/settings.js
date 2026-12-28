@@ -1,4 +1,5 @@
 import { call } from './host.js';
+import { pickColor } from './color.js';
 import { h, bytes, debounce } from './util.js';
 import { Stack } from './undo.js';
 import { icon, dialog, menu, toast, confirmBox, flash, btn } from './ui.js';
@@ -34,7 +35,7 @@ const PAGES = {
         h('span.th-p', { style: { background: u[2] } }, h('i', { style: { background: u[0] } }, h('b', { style: { background: u[5] } }), h('b', { style: { background: u[6], width: '80%' } }), h('b', { style: { background: c.code[1], width: '45%' } })), h('em', { style: { background: S.set.accent || u[8] } })), h('span', null, id === 'system' ? t('themeSystem') : t('th_' + id)));
     }));
     const box = h('div.b-accs'), acc = () => { const def = themes[resolveTheme(S.set.theme)].ui[8], own = S.set.accent, pal = [['', t('accentDef')], ...Brand.PALETTE.map(([c, pl, en]) => [c, Brand.L(pl, en)])];
-      const inp = h('input', { type: 'color', value: own || def, title: t('custom'), onchange: () => { set('accent', inp.value); acc(); paint(); } });
+      const inp = h('input', { type: 'color', value: own || def, title: t('custom'), onclick: async e => { e.preventDefault(); const c = await pickColor(own || def); if (c) { set('accent', c); acc(); paint(); } } });
       box.replaceChildren(...pal.map(([c, name]) => h('button' + (own === c ? '.on' : '') + (c ? '' : '.auto'), { type: 'button', title: name, 'aria-label': name, style: { background: c || def }, onclick: () => { set('accent', c); acc(); paint(); } })), h('label' + (own && !pal.some(p => p[0] === own) ? '.on' : ''), { title: t('custom') }, inp)); };
     paint(); acc();
     return [h('h3', null, t('theme')), grid, row(t('accent'), box, null, 'accent'), row(t('langUi'), pick([['pl', 'Polski'], ['en', 'English']], S.set.lang, v => { set('lang', v); go('look', true); }), null, 'lang'), row(t('uiFont'), fontPick('uiFont', t('sysFont')), null, 'uiFont'), row(t('uiScale'), range('uiScale', .8, 1.5, .05, v => Math.round(v * 100) + '%'), null, 'uiScale'), toggle('toolbar', 'toolbar'), toggle('layoutBar', 'layoutBar'), toggle('statusBar', 'statusBar')];
@@ -90,7 +91,7 @@ const PAGES = {
   }],
   keys: ['keys', 'sKeys', () => {
     const g = (k, rows) => [h('h3', null, t(k)), h('dl.keys', null, rows.map(([l, ...k]) => h('div', null, h('dt', null, t(l)), h('dd', null, k.map(x => h('kbd', null, x))))))];
-    return [...g('grpNotes', [['newNote', 'Ctrl+N'], ['newCode', 'Ctrl+Shift+N'], ['openFile', 'Ctrl+O'], ['kSaveFile', 'Ctrl+S'], ['closeTab', 'Ctrl+W'], ['undo', 'Ctrl+Z'], ['redo', 'Ctrl+Shift+Z'], ['kPick', 'Ctrl'], ['kRange', 'Shift'], ['reopen', 'Ctrl+Shift+T'], ['kNext', 'Ctrl+Tab'], ['kNth', 'Ctrl+1…9'], ['saveLayout', 'Ctrl+Shift+D'], ['commands', 'Ctrl+P'], ['kSearchAll', 'Ctrl+Shift+F']]),
+    return [...g('grpNotes', [['newNote', 'Ctrl+N'], ['newCode', 'Ctrl+Shift+N'], ['openFile', 'Ctrl+O'], ['kSaveFile', 'Ctrl+S'], ['saveAs', 'F12'], ['closeTab', 'Ctrl+W'], ['undo', 'Ctrl+Z'], ['redo', 'Ctrl+Shift+Z'], ['kPick', 'Ctrl'], ['kRange', 'Shift'], ['reopen', 'Ctrl+Shift+T'], ['kNext', 'Ctrl+Tab'], ['kNth', 'Ctrl+1…9'], ['saveLayout', 'Ctrl+Shift+D'], ['commands', 'Ctrl+P'], ['kSearchAll', 'Ctrl+Shift+F']]),
       ...g('grpText', [['find', 'Ctrl+F'], ['replace', 'Ctrl+H'], ['bold', 'Ctrl+B'], ['italic', 'Ctrl+I'], ['underline', 'Ctrl+U'], ['link', 'Ctrl+K'], ['codeBlock', 'Ctrl+Shift+K'], ['kPlain', 'Ctrl+Shift+V'], ['datetime', 'F5'], ['kSlash', '/'], ['formatDocTip', 'Alt+Shift+F']]), h('p.note', null, t('kMd')),
       ...g('grpFiles', [['kFree', 'Alt'], ['kMagnet', 'Shift']]),
       ...g('grpView', [['split', 'Ctrl+\\'], ['sidebar', 'F8'], ['outline', 'F9'], ['focusMode', 'F11'], ['kZoom', 'Ctrl +', 'Ctrl −', 'Ctrl 0'], ['settings', 'Ctrl+,'], ['shortcuts', 'F1']])];

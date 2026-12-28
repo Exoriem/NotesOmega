@@ -156,13 +156,26 @@ namespace NotesOmega
             return missing;
         }
 
-        /// Wczytuje notatki z paczki. Pliki trafiają do magazynu (bez powtórek), a o dodaniu notatek decyduje interfejs.
-        public object ReadPack(string zipPath)
+        /// Lista notatek z paczki, bez wgrywania czegokolwiek: do okna wyboru.
+        public object ListPack(string zipPath)
         {
             using (var zip = ZipFile.Open(zipPath, ZipArchiveMode.Read, Encoding.UTF8))
             {
-                var notes = zip.Entries.Where(e => Regex.IsMatch(e.FullName, "^notes/[A-Za-z0-9_-]+\\.json$")).Select(ReadEntry).ToList();
+                var notes = PackNotes(zip).ToList();
                 if (notes.Count == 0) throw new InvalidDataException("NOT_A_BACKUP");
+                var ix = zip.GetEntry("index.json");
+                return new Dictionary<string, object> { { "names", notes.Select(e => e.FullName).ToArray() }, { "notes", notes.Select(ReadEntry).ToArray() }, { "index", ix == null ? null : ReadEntry(ix) } };
+            }
+        }
+        static IEnumerable<ZipArchiveEntry> PackNotes(ZipArchive zip) => zip.Entries.Where(e => Regex.IsMatch(e.FullName, "^notes/[A-Za-z0-9_-]+\\.json$"));
+
+        /// Wczytuje wskazane notatki z paczki. Tylko ich pliki trafiają do magazynu (bez powtórek), a o dodaniu notatek decyduje interfejs.
+        public object ReadPack(string zipPath, List<string> names)
+        {
+            using (var zip = ZipFile.Open(zipPath, ZipArchiveMode.Read, Encoding.UTF8))
+            {
+                var pick = new HashSet<string>(names);
+                var notes = PackNotes(zip).Where(e => pick.Contains(e.FullName)).Select(ReadEntry).ToList();
                 var need = new HashSet<string>(notes.SelectMany(Refs));
                 var map = new Dictionary<string, string>();
                 foreach (var e in zip.Entries)
@@ -173,11 +186,7 @@ namespace NotesOmega
                     e.ExtractToFile(tmp);
                     map[m.Groups[1].Value] = Src(Put(tmp, m.Groups[2].Value, true));
                 }
-                var ix = zip.GetEntry("index.json");
-                return new Dictionary<string, object> {
-                    { "notes", notes.Select(s => FullRef.Replace(s, m => map.TryGetValue(m.Groups[1].Value, out var to) ? to : m.Value)).ToArray() },
-                    { "index", ix == null ? null : ReadEntry(ix) }
-                };
+                return notes.Select(s => FullRef.Replace(s, m => map.TryGetValue(m.Groups[1].Value, out var to) ? to : m.Value)).ToArray();
             }
         }
         static string ReadEntry(ZipArchiveEntry e) { using (var r = new StreamReader(e.Open(), Utf8)) return r.ReadToEnd(); }

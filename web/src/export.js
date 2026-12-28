@@ -41,6 +41,21 @@ export function toMarkdown(doc, src = a => a.src) {
   return (doc.content || []).map(block).join('\n\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
 }
 
+/** Zwykły tekst: wiersz po wierszu, listy z myślnikami i numerami, komórki tabeli rozdzielone tabulatorem. */
+export function toPlain(doc) {
+  const txt = n => (n.content || []).map(c => c.type === 'hardBreak' ? '\n' : c.text || '').join('').split('\n');
+  const kids = n => (n.content || []).flatMap(lines), list = (n, mark) => (n.content || []).flatMap((li, i) => { const m = mark(li, i); return kids(li).map((l, k) => k ? (l ? ' '.repeat(m.length) + l : l) : m + l); });
+  const lines = n => {
+    switch (n.type) {
+      case 'paragraph': case 'heading': case 'codeBlock': return txt(n);
+      case 'bulletList': return list(n, () => '- '); case 'orderedList': return list(n, (_, i) => (n.attrs?.start || 1) + i + '. '); case 'taskList': return list(n, li => li.attrs?.checked ? '[x] ' : '[ ] ');
+      case 'tableRow': return [(n.content || []).map(c => kids(c).join(' ')).join('\t')]; case 'horizontalRule': return ['---']; case 'image': case 'file': return [];
+      default: return kids(n);
+    }
+  };
+  const s = kids(doc).join('\n').replace(/\n+$/, ''); return s && s + '\n';
+}
+
 /** Swobodne obiekty wracają do tekstu przed blokiem, przy którym leżą. */
 export function flowDoc(v) {
   const doc = v.ed.getJSON(), c = [...doc.content]; v.objs.anchors().forEach(({ i, o }, k) => c.splice(i + k, 0, { type: kindOf(o.name) === 'image' ? 'image' : 'file', attrs: { src: o.src, name: o.name } })); return { type: 'doc', content: c };
@@ -54,7 +69,7 @@ export function flowDom(v) {
   return c;
 }
 
-export async function toHTML(title, dom, css) {
+export async function toHTML(title, dom, css, head = true) {
   const c = dom.cloneNode(true);
   c.querySelectorAll('.cb-bar,button,.ProseMirror-trailingBreak').forEach(e => e.remove());
   c.querySelectorAll('[contenteditable]').forEach(e => e.removeAttribute('contenteditable'));
@@ -64,5 +79,5 @@ export async function toHTML(title, dom, css) {
     try { const s = i.getAttribute('src'), e = ext(decodeURIComponent(s)); i.removeAttribute('loading'); if (IMG.test(e)) i.src = `data:image/${MIME[e] || e};base64,` + await call('att.base64', s); else i.remove(); } catch { i.remove(); }
   }
   const x = h => h.replace(/[&<>"]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]));
-  return `<!DOCTYPE html>\n<html lang="${document.documentElement.lang}">\n<head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${x(title)}</title><style>${css}</style></head>\n<body><article class="page"><h1 class="doc-title">${x(title)}</h1>${c.outerHTML}</article></body>\n</html>\n`;
+  return `<!DOCTYPE html>\n<html lang="${document.documentElement.lang}">\n<head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${x(title)}</title><style>${css}</style></head>\n<body><article class="page">${head ? `<h1 class="doc-title">${x(title)}</h1>` : ''}${c.outerHTML}</article></body>\n</html>\n`;
 }

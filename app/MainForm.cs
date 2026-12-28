@@ -196,7 +196,7 @@ namespace NotesOmega
                         {"settings", store.ReadDoc("settings")}, {"index", store.ReadDoc("index")}, {"layouts", store.ReadDoc("layouts")},
                         {"session", store.ReadDoc("session")}, {"drafts", store.ReadDoc("drafts")}, {"dataDir", store.Root}, {"portable", HostConfig.Portable},
                         {"max", cfg.Maximized}, {"top", cfg.Top}, {"tray", cfg.Tray}, {"hotkey", cfg.Hotkey}, {"files", startFiles.ToArray()},
-                        {"version", Application.ProductVersion}, {"home", HostConfig.Home}
+                        {"version", Application.ProductVersion}, {"home", HostConfig.Home}, {"docs", Docs}
                     };
                 case "doc.write": store.WriteDoc(S(a, 0), S(a, 1)); return true;
                 case "doc.quarantine": store.Quarantine(S(a, 0)); return true;
@@ -216,7 +216,8 @@ namespace NotesOmega
                 case "path.sizes": return Store.PathSizes(Ls(a[0]));
                 case "att.dedupe": return store.Dedupe(Convert.ToInt64(a[0]));
                 case "pack.write": return store.ExportNotes(Ls(a[0]), S(a, 1), S(a, 2));
-                case "pack.read": return store.ReadPack(S(a, 0));
+                case "pack.list": return store.ListPack(S(a, 0));
+                case "pack.read": return store.ReadPack(S(a, 0), Ls(a[1]));
                 case "att.base64": return Convert.ToBase64String(File.ReadAllBytes(store.Resolve(S(a, 0))));
                 case "att.thumbPut": Thumbs.Put(store.Resolve(S(a, 0)), Convert.FromBase64String(S(a, 1))); return true;
                 case "att.path": return store.Resolve(S(a, 0));
@@ -269,13 +270,14 @@ namespace NotesOmega
                 case "hotkey": cfg.Hotkey = S(a, 0) ?? ""; cfg.Save(); r = RegisterHotkey(); return true;
 
                 case "open.dialog":
-                    using (var d = new OpenFileDialog { Multiselect = !B(a, 1), Title = "NotesOmega", Filter = S(a, 0) ?? L("Wszystkie pliki", "All files") + "|*.*" })
+                    using (var d = new OpenFileDialog { Multiselect = !B(a, 1), Title = "NotesOmega", Filter = S(a, 0) ?? L("Wszystkie pliki", "All files") + "|*.*", InitialDirectory = Docs })
                         r = d.ShowDialog(this) == DialogResult.OK ? d.FileNames : new string[0];
                     return true;
                 case "save.dialog":
-                    using (var d = new SaveFileDialog { FileName = CleanName(S(a, 0)), Filter = S(a, 1) ?? L("Wszystkie pliki", "All files") + "|*.*", InitialDirectory = S(a, 2) ?? "", AddExtension = true })
+                    using (var d = new SaveFileDialog { FileName = CleanName(S(a, 0)), Filter = S(a, 1) ?? L("Wszystkie pliki", "All files") + "|*.*", InitialDirectory = Directory.Exists(S(a, 2)) ? S(a, 2) : Docs, AddExtension = true })
                         r = d.ShowDialog(this) == DialogResult.OK ? d.FileName : null;
                     return true;
+                case "folder.dialog": r = FolderPicker.Pick(this, Directory.Exists(S(a, 0)) ? S(a, 0) : Docs, L("Wybierz folder", "Choose a folder")); return true;
                 case "att.open":
                     Process.Start(new ProcessStartInfo(store.Resolve(S(a, 0))) { UseShellExecute = true }); return true;
                 case "att.reveal": Explore(store.Resolve(S(a, 0))); return true;
@@ -339,6 +341,8 @@ namespace NotesOmega
             foreach (var f in Directory.GetFiles(a)) File.Copy(f, Path.Combine(b, Path.GetFileName(f)), false);
             foreach (var d in Directory.GetDirectories(a)) CopyDir(d, Path.Combine(b, Path.GetFileName(d)));
         }
+        /// Bez wskazanego folderu Windows otwiera okno tam, skąd wystartował program, czyli czasem w System32.
+        static string Docs => Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
         static string CleanName(string n) => string.Concat((n ?? "").Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).Trim();
         static void Explore(string p) { if (File.Exists(p)) Process.Start("explorer.exe", "/select,\"" + p + "\""); }
 

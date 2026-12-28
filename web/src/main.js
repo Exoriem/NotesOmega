@@ -4,7 +4,7 @@ import { icon, btn, menu, closeMenu, toast, ask, confirmBox, promptBox, dialog, 
 import { t, setLang, plural, lang } from './i18n.js';
 import { applyTheme, onSystemTheme, themeIds } from './themes.js';
 import './brand.js';
-import { S, boot, setFail, newMeta, writeNote, readNote, patchNote, saveIndex, saveSettings, saveLayouts, saveDrafts, live, docText, nameOf, settled } from './store.js';
+import { S, boot, setFail, newMeta, writeNote, readNote, patchNote, saveIndex, saveSettings, saveLayouts, saveDrafts, live, docText, nameOf, fileBook, settled } from './store.js';
 import { A } from './app.js';
 import { Stack, past, swap, changedIds } from './undo.js';
 import { NoteView, FileView } from './views.js';
@@ -23,7 +23,7 @@ A.openView = id => tab(keyN(id))?.view || null;
 /* ================= okno ================= */
 function shell() {
   document.body.replaceChildren(
-    $.bar = h('div.titlebar', null, btn('panel', '', () => toggle('sidebar')), $.tabs = h('div.tabs', { role: 'tablist' }), btn('plus', '', e => A.newNote()), $.newMore = btn('down', '', () => newMenu($.newMore), 'slim'), h('div.drag', null, h('div.top-edge', { onmousedown: e => { e.stopPropagation(); call('win.grab', true); } })),
+    $.bar = h('div.titlebar', null, $.menuB = btn('menu', '', () => mainMenu()), btn('panel', '', () => toggle('sidebar')), $.tabs = h('div.tabs', { role: 'tablist' }), btn('plus', '', e => A.newNote()), $.newMore = btn('down', '', () => newMenu($.newMore), 'slim'), h('div.drag', null, h('div.top-edge', { onmousedown: e => { e.stopPropagation(); call('win.grab', true); } })),
       h('div.win', null, btn('min', '', () => call('win.min')), $.max = btn('max', '', () => call('win.max')), btn('x', '', () => call('win.close'), 'close'))),
     $.lay = h('div.laybar', null, $.chips = h('div.chips'), $.right = h('div.lay-right')),
     $.tool = h('div.toolbar', { hidden: true }),
@@ -40,7 +40,7 @@ function shell() {
 }
 function labels() {
   const b = $.bar.querySelectorAll('.ib'), set = (e, s) => { e.title = s; e.setAttribute('aria-label', s); };
-  set(b[0], t('sidebar') + ' (F8)'); set($.tabs.nextSibling, t('newNote') + ' (Ctrl+N)'); set($.newMore, t('more'));
+  set(b[0], t('mMenu')); set(b[1], t('sidebar') + ' (F8)'); set($.tabs.nextSibling, t('newNote') + ' (Ctrl+N)'); set($.newMore, t('more'));
   const w = $.bar.querySelector('.win').children; set(w[0], t('min')); set(w[1], t(A.max ? 'restoreWin' : 'max')); set(w[2], t('close'));
   $.right.replaceChildren(btn('search', t('commands') + ' (Ctrl+P)', () => palette()), $.spl = btn('cols', t('split') + ' (Ctrl+\\)', () => splitMenu()), $.olb = btn('outline', t('outline') + ' (F9)', () => toggle('outline')), $.pinb = btn('pin', t('onTop'), async () => { A.top = !A.top; await call('win.top', A.top); $.pinb.classList.toggle('on', A.top); }), btn('settings', t('settings') + ' (Ctrl+,)', () => openSettings()));
   $.pinb.classList.toggle('on', !!A.top);
@@ -127,6 +127,18 @@ function editLays(label, fn, msg) {
   remember('lay', { label, marks: changedIds(a, b), undo: go(b, a, ia, ib), redo: go(a, b, ib, ia) }, msg);
 }
 A.dropRecent = p => { const i = S.recent.indexOf(p), draw = () => { saveIndex(); lists(true); }, redo = () => { S.recent = S.recent.filter(x => x !== p); draw(); }; remember('side', { label: 'uRecent', redo, undo: () => { if (!S.recent.includes(p)) S.recent.splice(i, 0, p); draw(); } }); redo(); };
+/** Przypisuje pliki z dysku do notesu (nb) albo z niego wyjmuje (null). Sam plik zostaje na swoim miejscu. */
+A.linkFiles = (ps, nb) => {
+  const low = p => p.toLowerCase(), ks = new Set(ps.map(low)), was = S.files.filter(f => ks.has(low(f.path))), now = nb ? [...ks].map(k => ({ path: ps.find(p => low(p) === k), notebook: nb })) : [];
+  if (was.length === now.length && now.every(f => was.some(x => low(x.path) === low(f.path) && x.notebook === f.notebook))) return;
+  const put = l => { S.files = [...S.files.filter(f => !ks.has(low(f.path))), ...l]; saveIndex(); lists(true); if (A.view()) A.viewState(A.view()); }, n = ks.size > 1 ? plural(ks.size, 'filesN') : `„${basename(ps[0])}”`;
+  remember('side', { label: 'uFile', marks: [...ks].map(k => 'f:' + k), undo: () => put(was), redo: () => put(now) }, nb ? t('fileIn', { f: n, n: S.notebooks.find(b => b.id === nb)?.name }) : t('fileOut', { f: n })); put(now);
+};
+const bookItems = ps => { const cur = fileBook(ps[0])?.id || null; return [{ label: t('noNotebook'), icon: 'x', checked: !cur, action: () => A.linkFiles(ps, null) }, ...S.notebooks.map(b => ({ label: b.name, swatch: b.color, checked: b.id === cur, action: () => A.linkFiles(ps, b.id) })), '-', { icon: 'plus', label: t('newNotebook'), action: () => A.newNotebook([], ps) }]; };
+A.bookMenu = (ps, at) => menu(at, bookItems(ps));
+/** Menu pliku z listy; extra: dodatkowe pozycje na końcu. */
+A.fileMenu = (p, at, extra = []) => menu(at, [{ icon: 'folder', label: t('open'), action: () => A.openFile(p) }, { icon: 'cols', label: t('openBeside'), action: () => { addTab('file', p); A.openBeside(keyF(p)); } }, '-', { icon: 'notebook', label: t('fileBook'), sub: () => bookItems([p]) }, { icon: 'folder', label: t('reveal'), action: () => call('path.reveal', p) }, { icon: 'copy', label: t('copyPath'), action: () => navigator.clipboard.writeText(p) }, ...extra]);
+A.addFiles = async nb => { const ps = await call('open.dialog', null); if (ps.length) A.linkFiles(ps, nb); };
 A.imported = ids => { if (ids.length) remember('side', { label: 'uImport', marks: ids, undo: () => apply(ids, () => ({ trashed: Date.now() })), redo: () => apply(ids, () => ({ trashed: 0 })) }); };
 
 /* ================= karty ================= */
@@ -147,7 +159,7 @@ function tabMenu(x, at) {
   menu(at, [
     { icon: x.pinned ? 'unpin' : 'pin', label: t(x.pinned ? 'unpinTab' : 'pinTab'), action: () => { x.pinned = !x.pinned; A.tabs.sort((a, b) => !!b.pinned - !!a.pinned); changedTabs(); } },
     { icon: 'cols', label: t('openBeside'), disabled: A.tabs.length < 2 && !A.split, action: () => A.openBeside(x.key) },
-    ...(x.type === 'file' ? ['-', { icon: 'folder', label: t('reveal'), action: () => call('path.reveal', x.ref) }, { icon: 'copy', label: t('copyPath'), action: () => navigator.clipboard.writeText(x.ref) }, { icon: 'note', label: t('toNote'), action: async () => { const v = await ensure(x); if (v) A.newNote({ kind: 'code', title: v.name, lang: v.code.opts.lang || 'plain' }, { code: v.text() }); } }] : ['-', { icon: 'more', label: t('more'), action: () => setTimeout(() => A.noteMenu(x.ref, at)) }]), '-',
+    ...(x.type === 'file' ? ['-', { icon: 'folder', label: t('reveal'), action: () => call('path.reveal', x.ref) }, { icon: 'copy', label: t('copyPath'), action: () => navigator.clipboard.writeText(x.ref) }, { icon: 'notebook', label: t('fileBook'), sub: () => bookItems([x.ref]) }, { icon: 'note', label: t('toNote'), action: async () => { const v = await ensure(x); if (v) A.newNote({ kind: 'code', title: v.name, lang: v.code.opts.lang || 'plain' }, { code: v.text() }); } }] : ['-', { icon: 'more', label: t('more'), action: () => setTimeout(() => A.noteMenu(x.ref, at)) }]), '-',
     { icon: 'x', label: t('closeTab'), key: 'Ctrl+W', action: () => closeTab(x.key) }, { label: t('closeOthers'), disabled: A.tabs.length < 2, action: () => closeMany(A.tabs.filter(y => y !== x && !y.pinned)) }, { label: t('closeRight'), disabled: i === A.tabs.length - 1, action: () => closeMany(A.tabs.slice(i + 1).filter(y => !y.pinned)) },
     { icon: 'undoTrash', label: t('reopen'), key: 'Ctrl+Shift+T', disabled: !A.closed.length, action: reopen }]);
 }
@@ -286,14 +298,29 @@ A.newNote = async (p = {}, body) => {
   const f = A.filter, m = newMeta({ notebook: f.type === 'nb' ? f.v : null, tags: f.type === 'tag' ? [f.v] : [], ...p });
   if (m.kind === 'code' && !m.lang) m.lang = 'auto';
   await writeNote(m, body || (m.kind === 'code' ? { code: '' } : { doc: R.emptyDoc() }), false);
-  const x = addTab('note', m.id); await activate(x.key, false); if (f.type === 'trash' || f.type === 'files') A.filter = { type: 'all' }; lists(); if (!m.title && !body && m.kind !== 'code') x.view?.title?.focus(); else x.view?.focus(); return x.view;
+  const x = addTab('note', m.id); await activate(x.key, false); if (f.type === 'trash' || f.type === 'files') A.filter = { type: 'all' }; lists(); x.view?.focus(); return x.view;
 };
 const newMenu = at => menu(at, [{ icon: 'note', label: t('newNote'), key: 'Ctrl+N', action: () => A.newNote() }, { icon: 'code', label: t('newCode'), key: 'Ctrl+Shift+N', action: () => A.newNote({ kind: 'code' }) }, { icon: 'folder', label: t('openFile'), key: 'Ctrl+O', action: openDialog }, { icon: 'export', label: t('importMd'), action: importFile }, { icon: 'zip', label: t('impZip'), action: A.importPack }, { icon: 'export', label: t('expZip'), action: () => A.exportBox() }, '-', { head: t('newFrom') }, ...Object.keys(TPL).map(k => ({ icon: 'tpl', label: t(k), action: () => fromTpl(k) }))]);
+const saveAs = async () => { const v = A.view(); if (!v || v.broken) return; (await import('./saveas.js')).saveAsBox(v); };
+/** Główne menu programu, jak w innych edytorach. */
+function mainMenu() {
+  const v = A.view(), ok = v && !v.broken, q = v && past(v), flag = (k, label, key) => ({ label: t(label), key, checked: !!S.set[k], action: () => toggle(k) }), lines = (label, sub, icon, subIcons) => ({ label: t(label), sub, icon, subIcons });
+  const file = () => [{ icon: 'note', label: t('newNote'), key: 'Ctrl+N', action: () => A.newNote() }, { icon: 'code', label: t('newCode'), key: 'Ctrl+Shift+N', action: () => A.newNote({ kind: 'code' }) }, lines('newFrom', () => Object.keys(TPL).map(k => ({ icon: 'tpl', label: t(k), action: () => fromTpl(k) })), 'tpl'), '-',
+    { icon: 'folder', label: t('openFile'), key: 'Ctrl+O', action: openDialog }, { ...lines('recentFiles', () => S.recent.slice(0, 15).map(p => ({ icon: 'code', label: basename(p), tip: p, action: () => A.openFile(p) })), 'history'), disabled: !S.recent.length }, { icon: 'zip', label: t('impZip'), action: A.importPack }, '-',
+    { icon: 'save', label: t('kSaveFile'), key: 'Ctrl+S', disabled: !ok, action: A.save }, { icon: 'save', label: t('saveAs'), key: 'F12', disabled: !ok, action: saveAs }, { icon: 'zip', label: t('expZip'), action: () => A.exportBox() }, '-',
+    v?.kind === 'file' && lines('fileBook', () => bookItems([v.path]), 'notebook'), v?.meta && { icon: 'notebook', label: t('moveTo'), action: () => setTimeout(() => A.moveMenu(v.id, $.menuB, v)) }, { icon: 'x', label: t('closeTab'), key: 'Ctrl+W', disabled: !v, action: () => closeTab(A.cur()) }, { icon: 'undoTrash', label: t('reopen'), key: 'Ctrl+Shift+T', disabled: !A.closed.length, action: reopen }, { icon: 'x', label: t('mClose'), action: () => call('win.close') }];
+  const edit = () => [{ icon: 'undo', label: t('undo'), key: 'Ctrl+Z', disabled: !q?.can(), action: () => A.undoNote() }, { icon: 'redo', label: t('redo'), key: 'Ctrl+Shift+Z', disabled: !q?.can(true), action: () => A.undoNote(true) }, '-', { icon: 'search', label: t('find'), key: 'Ctrl+F', disabled: !ok, action: () => findBar() }, { label: t('replace'), key: 'Ctrl+H', disabled: !ok, action: () => findBar(true) }, { label: t('kSearchAll'), key: 'Ctrl+Shift+F', action: searchAll }, '-', { icon: 'date', label: t('datetime'), key: 'F5', disabled: !ok, action: putDate }];
+  const view = () => [flag('sidebar', 'sidebar', 'F8'), flag('outline', 'outline', 'F9'), flag('minimap', 'minimap'), flag('toolbar', 'toolbar'), flag('layoutBar', 'layoutBar'), flag('statusBar', 'statusBar'), '-', { label: t('splitRight'), key: 'Ctrl+\\', checked: A.split === 'cols', action: () => setSplit(A.split === 'cols' ? '' : 'cols') }, { label: t('splitDown'), checked: A.split === 'rows', action: () => setSplit(A.split === 'rows' ? '' : 'rows') }, { label: t('focusMode'), key: 'F11', action: focusMode }, '-',
+    { label: t('mBigger'), key: 'Ctrl +', action: () => zoom(1) }, { label: t('mSmaller'), key: 'Ctrl −', action: () => zoom(-1) }, lines('theme', () => ['system', ...themeIds].map(x => ({ label: x === 'system' ? t('themeSystem') : t('th_' + x), checked: S.set.theme === x, action: () => { S.set.theme = x; saveSettings(); A.apply('theme'); } })), null, false)];
+  const tools = () => [{ icon: 'cmd', label: t('commands'), key: 'Ctrl+P', action: palette }, v?.code && { icon: 'wand', label: t('formatDoc'), key: 'Alt+Shift+F', action: formatNow }, v?.meta && { icon: 'history', label: t('history'), action: () => historyBox(v.id) }, { icon: 'star', label: t('saveLayout'), key: 'Ctrl+Shift+D', action: saveLayout }, '-', { icon: 'data', label: t('sData'), action: () => openSettings('data') }, { icon: 'settings', label: t('settings'), key: 'Ctrl+,', action: () => openSettings() }];
+  const help = () => [{ icon: 'keys', label: t('shortcuts'), key: 'F1', action: () => openSettings('keys') }, { icon: 'info', label: t('sAbout'), action: () => openSettings('about') }];
+  menu($.menuB, [lines('mFile', file), lines('mEdit', edit), lines('mView', view, null, false), lines('mTools', tools), lines('mHelp', help)], { icons: false });
+}
 const fromTpl = k => A.newNote({ title: t(k) + (TPL[k]().d ? ' ' + new Date().toLocaleDateString(lang(), { day: 'numeric', month: 'long' }) : '') }, { doc: tplDoc(k) });
 A.openNote = id => { const n = S.notes.get(id); if (n && !n.trashed) return activate(addTab('note', id).key); };
 async function attachNew(atts) { if (!atts.length) return; const v = await A.newNote({ title: atts.length === 1 ? atts[0].name.replace(/\.[^.]+$/, '') : '' }); R.insertAtts(v.ed, atts); }
 /** Nowy notes, od razu z podanymi notatkami. */
-A.newNotebook = async (ids = []) => { const n = await promptBox(t('notebookName'), ''); if (!n) return; const pal = ['#3e8ef7', '#46a758', '#f2994a', '#8e4ec6', '#e5484d', '#12a594', '#e6b800'], b = { id: uid(), name: n, color: pal[S.notebooks.length % pal.length] }; await A.editBooks('uNbNew', () => { S.notebooks.push(b); }, ids.length ? moved(ids, n) : null, ids, b.id); };
+A.newNotebook = async (ids = [], files = []) => { const n = await promptBox(t('notebookName'), ''); if (!n) return; const pal = ['#3e8ef7', '#46a758', '#f2994a', '#8e4ec6', '#e5484d', '#12a594', '#e6b800'], b = { id: uid(), name: n, color: pal[S.notebooks.length % pal.length] }; await A.editBooks('uNbNew', () => { S.notebooks.push(b); }, ids.length ? moved(ids, n) : null, ids, b.id); if (files.length) A.linkFiles(files, b.id); };
 const moved = (ids, name) => ids.length > 1 ? t(name ? 'movedToN' : 'movedOutN', { c: plural(ids.length, 'notesN'), n: name }) : t(name ? 'movedTo' : 'movedOut', { n: name });
 A.move = (ids, nb, v) => A.edit(ids, ids.some(id => S.notes.get(id)?.trashed) ? { notebook: nb, trashed: 0 } : { notebook: nb }, 'uMove', moved(ids, nb && S.notebooks.find(b => b.id === nb)?.name), v);
 A.moveMenu = (ids, at, v) => { ids = [ids].flat(); const cur = S.notes.get(ids[0])?.notebook || null, all = ids.every(id => (S.notes.get(id)?.notebook || null) === cur); menu(at, [{ label: t('noNotebook'), icon: 'x', checked: all && !cur, action: () => A.move(ids, null, v) }, ...S.notebooks.map(b => ({ label: b.name, swatch: b.color, checked: all && b.id === cur, action: () => A.move(ids, b.id, v) })), '-', { icon: 'plus', label: t('newNotebook'), action: () => A.newNotebook(ids) }]); };
@@ -321,7 +348,7 @@ A.noteMenu = (id, at) => {
   if (Array.isArray(id)) { if (id.length > 1) return manyMenu(id, at); id = id[0]; }
   const n = S.notes.get(id); if (!n) return;
   if (n.trashed) return menu(at, [{ icon: 'undoTrash', label: t('restore'), action: async () => { await A.restore([id]); A.openNote(id); } }, { icon: 'trash', label: t('purge'), danger: true, action: async () => { if (await confirmBox(t('purgeQ', { t: nameOf(n) }), t('purge'), true)) purge([id]); } }]);
-  menu(at, [{ icon: 'note', label: t('open'), action: () => A.openNote(id) }, { icon: 'cols', label: t('openBeside'), action: () => A.openBeside(keyN(id)) }, '-', { icon: n.pinned ? 'unpin' : 'pin', label: t(n.pinned ? 'unpin' : 'pin'), action: () => A.edit([id], { pinned: !n.pinned }, 'uPin') }, { icon: 'notebook', label: t('moveTo'), action: () => setTimeout(() => A.moveMenu(id, at)) }, { icon: 'copy', label: t('duplicate'), action: () => duplicate(id) }, { icon: 'history', label: t('history'), action: () => historyBox(id) }, { icon: 'export', label: t('export'), action: () => setTimeout(async () => { await A.openNote(id); exportMenu(at); }) }, { icon: 'zip', label: t('expZip'), action: () => A.exportBox([id]) }, '-', { icon: 'trash', label: t('toTrash'), danger: true, action: () => A.trash(id) }]);
+  menu(at, [{ icon: 'note', label: t('open'), action: () => A.openNote(id) }, { icon: 'cols', label: t('openBeside'), action: () => A.openBeside(keyN(id)) }, '-', { icon: n.pinned ? 'unpin' : 'pin', label: t(n.pinned ? 'unpin' : 'pin'), action: () => A.edit([id], { pinned: !n.pinned }, 'uPin') }, { icon: 'notebook', label: t('moveTo'), action: () => setTimeout(() => A.moveMenu(id, at)) }, { icon: 'copy', label: t('duplicate'), action: () => duplicate(id) }, { icon: 'history', label: t('history'), action: () => historyBox(id) }, { icon: 'save', label: t('saveAs'), action: async () => { await A.openNote(id); saveAs(); } }, { icon: 'export', label: t('export'), action: () => setTimeout(async () => { await A.openNote(id); exportMenu(at); }) }, { icon: 'zip', label: t('expZip'), action: () => A.exportBox([id]) }, '-', { icon: 'trash', label: t('toTrash'), danger: true, action: () => A.trash(id) }]);
 };
 async function duplicate(id) { await A.openView(id)?.save(); const n = await readNote(id), m = S.notes.get(id); await A.newNote({ kind: m.kind, lang: m.lang, title: t('copyOf', { t: nameOf(m) }), notebook: m.notebook, tags: [...m.tags] }, m.kind === 'code' ? { code: n.code } : { doc: n.doc }); }
 
@@ -346,6 +373,7 @@ R.setOpenAsTab(A.openFile);
 async function openPaths(ps) { const bin = []; for (const p of ps) IMG.test(ext(p)) && ext(p) !== 'svg' ? bin.push(p) : await A.openFile(p); if (bin.length) attachNew(await R.attPaths(bin)); }
 async function openDialog() { openPaths(await call('open.dialog', null)); }
 A.repath = (v, p) => { const x = A.tabs.find(y => y.view === v); A.tabs = A.tabs.filter(y => y === x || y.key !== keyF(p)); if (A.act === x.key) A.act = keyF(p); if (A.alt === x.key) A.alt = keyF(p); x.ref = v.path = p; x.key = keyF(p); S.recent = [p, ...S.recent.filter(y => y.toLowerCase() !== p.toLowerCase())]; saveIndex(); changedTabs(); };
+A.checkDisk = checkDisk;
 async function checkDisk() { const f = A.tabs.filter(x => x.type === 'file' && x.view?.code); if (!f.length) return; const s = await call('file.stat', f.map(x => x.ref)); for (let i = 0; i < f.length; i++) await f[i].view?.extCheck(s[i]); }
 async function importFile() {
   const ps = await call('open.dialog', 'Markdown, HTML, TXT|*.md;*.markdown;*.html;*.htm;*.txt');
@@ -360,17 +388,14 @@ A.save = async () => { const v = A.view(); if (v && await v.save(true)) flash(t(
 async function exportMenu(at) {
   const v = A.view(); if (!v || v.broken) return; const name = (v.name || 'notatka').replace(/\.[^.]{1,6}$/, '');
   const out = async (ext, label, make) => { const p = await call('save.dialog', name + '.' + ext, `${label}|*.${ext}`); if (!p) return; const done = toast(t('working'), null, 0); try { await make(p); toast(t('exported'), [t('reveal'), () => call('path.reveal', p)]); } catch (e) { toast(t('saveErr', { e: e.message }), null, 6000); } finally { done(); } };
-  const items = [{ icon: 'export', label: 'PDF', action: () => out('pdf', 'PDF', p => print(v, p)) }];
-  if (v.ed) items.push(
-    { icon: 'export', label: 'HTML', action: () => out('html', 'HTML', async p => { const { toHTML, flowDom } = await import('./export.js'), { css } = await import('./exportcss.js'); await call('text.write', p, await toHTML(v.name, flowDom(v), css)); }) },
-    { icon: 'export', label: 'Markdown', action: () => out('md', 'Markdown', async p => {
-      const { toMarkdown, flowDoc } = await import('./export.js'), doc = flowDoc(v), dir = basename(p).replace(/\.[^.]+$/, '') + '-pliki', srcs = []; const walk = n => { if ((n.type === 'image' || n.type === 'file') && n.attrs.src) srcs.push(n.attrs.src); n.content?.forEach(walk); }; walk(doc);
-      const names = srcs.length ? await call('att.copyTo', [...new Set(srcs)], p.replace(/[^\\/]*$/, '') + dir) : [], map = new Map([...new Set(srcs)].map((s, i) => [s, dir + '/' + names[i]])); await call('text.write', p, `# ${v.name}\n\n` + toMarkdown(doc, a => map.get(a.src) || a.src)); }) });
-  items.push({ icon: 'export', label: v.ed ? 'TXT' : t('saveToFile'), action: () => v.ed ? out('txt', 'TXT', p => call('text.write', p, v.name + '\r\n\r\n' + v.text().replace(/\n/g, '\r\n'))) : (async () => { const EXT = { JavaScript: 'js', TypeScript: 'ts', Python: 'py', 'C#': 'cs', 'C++': 'cpp', C: 'c', Java: 'java', PHP: 'php', HTML: 'html', CSS: 'css', JSON: 'json', SQL: 'sql', Lua: 'lua', Shell: 'sh', PowerShell: 'ps1', Go: 'go', Rust: 'rs', YAML: 'yaml', XML: 'xml', Markdown: 'md', Kotlin: 'kt', Swift: 'swift', Ruby: 'rb', SCSS: 'scss' }; const p = await call('save.dialog', name + '.' + (EXT[v.code.opts.lang] || 'txt'), null); if (p) { await call('text.write', p, v.text()); toast(t('exported'), [t('open'), () => A.openFile(p)]); } })().catch(A.saveFailed) });
+  const as = (e, label) => ({ icon: 'export', label, action: () => out(e, label, async p => (await import('./saveas.js')).writeAs(v, e === 'txt' ? 'text' : e, p, e)) });
+  const items = [as('pdf', 'PDF')]; if (v.ed) items.push(as('html', 'HTML'), as('md', 'Markdown'), as('txt', 'TXT'));
+  items.push('-', { icon: 'save', label: t('saveAs'), key: 'F12', action: saveAs });
   menu(at, items);
 }
+A.print = print;
 async function print(v, path) {
-  const p = h('div#print', null, h('h1.doc-title', null, v.name), v.ed ? (await import('./export.js')).flowDom(v) : h('pre.print-code', null, v.text())); p.id = 'print';
+  const p = h('div#print', null, !v.ed || v.meta.title ? h('h1.doc-title', null, v.name) : null, v.ed ? (await import('./export.js')).flowDom(v) : h('pre.print-code', null, v.text())); p.id = 'print';
   p.querySelectorAll('.cb-bar').forEach(e => e.remove()); const im = [...p.querySelectorAll('img')]; im.forEach(i => { i.loading = 'eager'; });
   const src = v.ed ? v.ed.view.dom.querySelectorAll('input[type=checkbox]') : []; p.querySelectorAll('input[type=checkbox]').forEach((c, i) => { c.checked = src[i]?.checked; });
   document.body.append(p); try { await Promise.all(im.map(i => i.decode().catch(() => {}))); if (!await call('pdf', path)) throw new Error('PDF'); } finally { p.remove(); }
@@ -427,7 +452,7 @@ function home() {
 function commands() {
   const v = A.view(), c = (ic, label, fn, key) => ({ ic, label, fn, key });
   return [c('note', t('newNote'), () => A.newNote(), 'Ctrl+N'), c('code', t('newCode'), () => A.newNote({ kind: 'code' }), 'Ctrl+Shift+N'), c('folder', t('openFile'), openDialog, 'Ctrl+O'), c('export', t('importMd'), importFile), c('zip', t('impZip'), A.importPack), c('export', t('expZip'), () => A.exportBox()), ...Object.keys(TPL).map(k => c('tpl', `${t('newFrom')}: ${t(k)}`, () => fromTpl(k))), c('star', t('saveLayout'), saveLayout, 'Ctrl+Shift+D'), ...S.layouts.map(l => c('layers', `${t('layoutOpen')}: ${l.name}`, () => openLayout(l))),
-    v && c('export', t('export'), () => exportMenu($.stR)), v?.meta && c('history', t('history'), () => historyBox(v.id)), v?.code && c('wand', t('formatDoc'), formatNow, 'Alt+Shift+F'), c('undoTrash', t('reopen'), reopen, 'Ctrl+Shift+T'), c('cols', t('splitRight'), () => setSplit('cols'), 'Ctrl+\\'), c('rows', t('splitDown'), () => setSplit('rows')), A.split && c('x', t('splitOff'), () => setSplit('')),
+    v && c('save', t('saveAs'), saveAs, 'F12'), v && c('export', t('export'), () => exportMenu($.stR)), v?.meta && c('history', t('history'), () => historyBox(v.id)), v?.code && c('wand', t('formatDoc'), formatNow, 'Alt+Shift+F'), c('undoTrash', t('reopen'), reopen, 'Ctrl+Shift+T'), c('cols', t('splitRight'), () => setSplit('cols'), 'Ctrl+\\'), c('rows', t('splitDown'), () => setSplit('rows')), A.split && c('x', t('splitOff'), () => setSplit('')),
     c('panel', t('sidebar'), () => toggle('sidebar'), 'F8'), c('outline', t('outline'), () => toggle('outline'), 'F9'), c('focus', t('focusMode'), focusMode, 'F11'), ...['system', ...themeIds].map(x => c('palette', `${t('theme')}: ${x === 'system' ? t('themeSystem') : t('th_' + x)}`, () => { S.set.theme = x; saveSettings(); A.apply('theme'); })), c('settings', t('settings'), () => openSettings(), 'Ctrl+,'), c('keys', t('shortcuts'), () => openSettings('keys'), 'F1'), c('info', t('sAbout'), () => openSettings('about'))].filter(Boolean);
 }
 function palette() {
@@ -440,7 +465,7 @@ function palette() {
       const q = fold(inp.value.trim()), my = ++seq, w = q.split(/\s+/), hit = s => w.every(x => fold(s).includes(x)); cur = 0;
       const nt = n => ({ ic: n.kind === 'code' ? 'code' : 'note', label: nameOf(n), sub: S.notebooks.find(b => b.id === n.notebook)?.name, fn: () => A.openNote(n.id), id: n.id });
       const ns = live().filter(n => !q || hit(n.title + ' ' + n.tags.map(x => '#' + x).join(' '))).sort((a, b) => (q && fold(b.title).startsWith(q) - fold(a.title).startsWith(q)) || b.modified - a.modified).slice(0, q ? 12 : 7).map(nt);
-      const fs = q ? S.recent.filter(p => hit(basename(p))).slice(0, 4).map(p => ({ ic: 'code', label: basename(p), sub: p, fn: () => A.openFile(p) })) : [];
+      const fs = q ? [...new Map([...S.files.map(f => f.path), ...S.recent].map(p => [p.toLowerCase(), p])).values()].filter(p => hit(basename(p) + ' ' + (fileBook(p)?.name || ''))).slice(0, 6).map(p => ({ ic: 'code', label: basename(p), sub: p, fn: () => A.openFile(p) })) : [];
       rows = [...ns, ...fs, ...commands().filter(c => !q || hit(c.label)).slice(0, q ? 12 : 40)]; draw();
       if (q.length > 1) { const r = await call('note.search', inp.value.trim()); if (my !== seq) return; const more = r.filter(x => S.notes.has(x.id) && !S.notes.get(x.id).trashed && !ns.some(n => n.id === x.id)).slice(0, 12).map(x => ({ ...nt(S.notes.get(x.id)), sub: x.snippet })); if (more.length) { rows = [...ns, ...more, ...rows.slice(ns.length)]; draw(); } }
     };
@@ -476,6 +501,7 @@ A.apply = k => {
   if (k === 'toolbar') toolbar($.tool, A.view());
 };
 const toggle = k => { S.set[k] = !S.set[k]; saveSettings(); A.apply(k); outline(); };
+const searchAll = () => { if (!S.set.sidebar) toggle('sidebar'); focusSearch(); }, putDate = () => { const v = A.view(); if (v?.ed) v.ed.chain().focus().insertContent(R.nowText()).run(); else v?.code?.insert(R.nowText()); };
 const focusMode = () => { document.body.classList.toggle('focus'); };
 const zoom = d => { const k = A.view()?.code ? 'codeSize' : 'noteSize', def = k === 'codeSize' ? 14 : 16; S.set[k] = d ? Math.max(9, Math.min(40, S.set[k] + d)) : def; saveSettings(); A.apply(k); flash(S.set[k] + ' px'); };
 
@@ -485,9 +511,9 @@ function keys(e) {
   const c = e.ctrlKey && !e.altKey, k = e.key.toLowerCase(), s = e.shiftKey, code = e.code; let f = null;
   if (e.getModifierState('AltGraph')) return; // polskie znaki
   if (c && !s) f = { KeyN: () => A.newNote(), KeyT: () => A.newNote(), KeyO: openDialog, KeyS: A.save, KeyW: () => A.cur() ? closeTab(A.cur()) : null, KeyP: palette, KeyF: () => findBar(), KeyH: () => findBar(true), Tab: () => cycle(1), Comma: () => openSettings(), Backslash: () => setSplit(A.split ? '' : 'cols'), Equal: () => zoom(1), NumpadAdd: () => zoom(1), Minus: () => zoom(-1), NumpadSubtract: () => zoom(-1), Digit0: () => zoom(0), Numpad0: () => zoom(0) }[code] || (/^Digit[1-9]$/.test(code) ? () => { const x = code === 'Digit9' ? A.tabs.at(-1) : A.tabs[+code[5] - 1]; if (x) activate(x.key); } : code === 'KeyK' && A.view()?.ed?.isFocused ? () => R.editLink(A.view().ed) : null);
-  else if (c && s) f = { KeyN: () => A.newNote({ kind: 'code' }), KeyT: reopen, KeyF: () => { if (!S.set.sidebar) toggle('sidebar'); focusSearch(); }, KeyD: saveLayout, Tab: () => cycle(-1), Equal: () => zoom(1), KeyS: A.view()?.kind === 'file' ? () => A.view().saveAs() : null }[code];
+  else if (c && s) f = { KeyN: () => A.newNote({ kind: 'code' }), KeyT: reopen, KeyF: searchAll, KeyD: saveLayout, Tab: () => cycle(-1), Equal: () => zoom(1), KeyS: A.view()?.kind === 'file' ? saveAs : null }[code];
   else if (e.altKey && s && !e.ctrlKey && code === 'KeyF') f = formatNow;
-  else if (!e.altKey && !c && !s) f = { F1: () => openSettings('keys'), F5: () => { const v = A.view(); if (v?.ed) v.ed.chain().focus().insertContent(R.nowText()).run(); else v?.code?.insert(R.nowText()); }, F8: () => toggle('sidebar'), F9: () => toggle('outline'), F11: focusMode, Escape: document.body.classList.contains('focus') && !document.querySelector('.menu,.cm-panel,.findbar') ? focusMode : null }[k === 'escape' ? 'Escape' : code];
+  else if (!e.altKey && !c && !s) f = { F1: () => openSettings('keys'), F5: putDate, F8: () => toggle('sidebar'), F9: () => toggle('outline'), F11: focusMode, F12: saveAs, Escape: document.body.classList.contains('focus') && !document.querySelector('.menu,.cm-panel,.findbar') ? focusMode : null }[k === 'escape' ? 'Escape' : code];
   if (c && (k === 'z' || k === 'y' && !s) && !ownUndo() && !e.target.closest?.('.menu')) f = () => step(s || k === 'y');
   if (f) { e.preventDefault(); e.stopPropagation(); closeMenu(); f(); }
 }

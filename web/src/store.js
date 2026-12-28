@@ -10,12 +10,12 @@ export const DEFAULTS = {
   langDef: { size: 4, tabs: false, width: 80 }, singleQuote: false, semi: true,
   trashDays: 30, start: 'last', sidebar: true, sideW: 268, outline: false, sort: 'modified',
 };
-export const S = { set: { ...DEFAULTS }, notes: new Map(), notebooks: [], layouts: [], recent: [], drafts: {}, env: {}, gone: new Map() }; // gone: usunięte na zawsze, które do zamknięcia programu można jeszcze przywrócić
+export const S = { set: { ...DEFAULTS }, notes: new Map(), notebooks: [], layouts: [], recent: [], files: [], drafts: {}, env: {}, gone: new Map() }; // files: pliki z dysku przypisane do notesów (sama ścieżka); gone: usunięte na zawsze, które do zamknięcia programu można jeszcze przywrócić
 
 let onFail = () => {};
 export const setFail = f => { onFail = f; };
 const write = (name, get) => async () => { try { await call('doc.write', name, JSON.stringify(get())); } catch (e) { onFail(e); } };
-const indexObj = () => ({ v: 1, notebooks: S.notebooks, recent: S.recent, gone: [...S.gone.keys()], notes: [...S.notes.values()] });
+const indexObj = () => ({ v: 1, notebooks: S.notebooks, recent: S.recent, files: S.files, gone: [...S.gone.keys()], notes: [...S.notes.values()] });
 export const saveIndex = debounce(write('index', indexObj), 400);
 export const saveSettings = debounce(write('settings', () => S.set), 300);
 export const saveLayouts = debounce(write('layouts', () => S.layouts), 200);
@@ -41,7 +41,7 @@ export async function boot() {
   const ix = get('index');
   for (const n of bad) await call('doc.quarantine', n);
   let rebuilt = false;
-  if (ix) { S.notebooks = ix.notebooks || []; S.recent = ix.recent || []; for (const n of ix.notes) S.notes.set(n.id, n); for (const id of ix.gone || []) if (!S.notes.has(id)) S.gone.set(id, null); }
+  if (ix) { S.notebooks = ix.notebooks || []; S.recent = ix.recent || []; S.files = (ix.files || []).filter(f => f?.path && S.notebooks.some(b => b.id === f.notebook)); for (const n of ix.notes) S.notes.set(n.id, n); for (const id of ix.gone || []) if (!S.notes.has(id)) S.gone.set(id, null); }
   else { const all = await call('note.all'); for (const s of all) addFromFile(s); rebuilt = bad.includes('index'); if (all.length) saveIndex(); }
   return { session: get('session'), rebuilt };
 }
@@ -92,5 +92,8 @@ export function patchNote(id, patch, openView) {
 export const settled = () => chain;
 /** Bez tytułu notatkę opisuje jej początek. */
 export const nameOf = n => n?.title || (n?.snippet ? n.snippet.slice(0, 42).trim() + (n.snippet.length > 42 ? '…' : '') : t('untitled'));
+const low = p => p.toLowerCase();
+/** Notes, do którego przypisano plik z dysku. */
+export const fileBook = p => { const f = S.files.find(x => low(x.path) === low(p)); return f && S.notebooks.find(b => b.id === f.notebook) || null; };
 export const live = () => [...S.notes.values()].filter(n => !n.trashed);
 export const allTags = () => { const m = new Map(); for (const n of live()) for (const x of n.tags) m.set(x, (m.get(x) || 0) + 1); return [...m].sort((a, b) => a[0].localeCompare(b[0], 'pl')); };

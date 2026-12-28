@@ -5,7 +5,7 @@ import { past } from './undo.js';
 import { icon, menu, toast, ask, confirmBox, promptBox, flash } from './ui.js';
 import { t, plural } from './i18n.js';
 import { S, readNote, writeNote, patchNote, saveDrafts, allTags, saveIndex, docText, nameOf } from './store.js';
-import { TextSelection, createRich, checkDoc, emptyDoc, settle } from './rich.js';
+import { TextSelection, createRich, checkDoc, emptyDoc, settle, roomAbove } from './rich.js';
 import { Minimap, drawRich } from './minimap.js';
 import { A } from './app.js';
 
@@ -69,7 +69,7 @@ export class NoteView {
     const v = await promptBox(t('addTag'), ''); if (!v) return;
     const add = v.split(/[,\s]+/).map(x => x.replace(/^#+/, '')).filter(Boolean); this.setTags([...new Set([...this.meta.tags, ...add])]);
   }
-  focus(start) { if (this.code) this.code.focus(); else if (this.ed) { const v = this.ed.view; if (start) v.dispatch(v.state.tr.setSelection(TextSelection.atStart(v.state.doc))); v.focus(); } } // od razu, bez czekania na klatkę: pierwsza litera nie może zginąć
+  focus(start) { if (this.code) this.code.focus(); else if (this.ed) { const v = this.ed.view; if (start && !roomAbove(this.ed)) v.dispatch(v.state.tr.setSelection(TextSelection.atStart(v.state.doc))); v.focus(); } } // od razu, bez czekania na klatkę: pierwsza litera nie może zginąć
   text() { return docText(this.kind === 'code' ? this.code.text() : this.ed.getJSON()); }
   get name() { return nameOf(this.meta); }
   destroy() { this.later.cancel(); this.map?.destroy(); this.ed?.destroy(); this.code?.destroy(); this.el.remove(); }
@@ -111,7 +111,6 @@ export class FileView {
       A.saved(this); return true;
     } catch (e) { A.saveFailed(e); return false; }
   }
-  async saveAs() { const p = await call('save.dialog', this.name, null, this.path.replace(/[\\/][^\\/]*$/, '')); return p ? this.write(p) : false; }
   async reload(enc) {
     const f = await call('file.read', this.path, enc || null); if (f.text == null) return;
     Object.assign(this.info, { encoding: f.encoding, eol: f.eol, mtime: f.mtime }); this.savedText = f.text; this.meta0 = f.encoding + f.eol; this.code.setText(f.text); this.check.cancel(); this.sync();
