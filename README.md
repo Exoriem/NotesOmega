@@ -1,37 +1,60 @@
 # NotesOmega
 
-Szybki notatnik dla Windows na wszystko: tekst, obrazki, filmy, pliki i kod. Autor: [Exoriem](https://github.com/Exoriem).
+A fast notebook for Windows that keeps text, pictures, videos, files and code in one place. Use it for everyday notes, to-do lists, project documentation, code snippets and anything you want to find again quickly.
 
-## Uruchomienie
+Your notes stay on your computer in a normal folder. There is no account and no cloud.
 
-Pobierz `NotesOmega.exe` z [wydań](https://github.com/Exoriem/NotesOmega/releases/latest) i uruchom. To jeden plik, bez instalacji. Wymaga Windows 10/11 64-bit (.NET Framework 4.8 i WebView2 są zwykle już w systemie).
+## Download and run
 
-## Funkcje
+1. Download `NotesOmega.exe` from the [latest release](https://github.com/Exoriem/NotesOmega/releases/latest).
+2. Put it in any folder and run it. It is a single file, nothing is installed.
 
-- **Karty i układy:** karty jak w przeglądarce, podział okna, zapisywane układy kart
-- **Obrazki, filmy i pliki:** leżą swobodnie na stronie, a tekst je omija; przyciąganie do krawędzi, zmiana rozmiaru ramką; film wczytuje się dopiero po kliknięciu
-- **Porządek:** notesy, tagi, przypinanie, kosz, wyszukiwarka, przeciąganie wielu notatek naraz
-- **Pliki z dysku w notesach:** plik (np. konfigurację) można przypisać do notesu; zostaje na swoim miejscu, a w notesie jest skrót do niego
-- **Kod:** rozpoznawanie języka, kolory składni, formatowanie i osobne wcięcia dla każdego języka
-- **Cofanie:** Ctrl+Z w notatkach, na liście, w układach i w ustawieniach; do tego historia wersji
-- **Zapisz jako (F12):** TXT, BAT, INI i inne formaty tekstowe, także własne; program pokazuje, które pomieszczą zawartość notatki
-- **Eksport i import:** PDF, HTML, Markdown, TXT oraz paczki ZIP z notatkami i załącznikami
-- **Wygląd:** 10 motywów, własny kolor akcentu i czcionki, polski i angielski
+Requires 64-bit Windows 10 or 11 with .NET Framework 4.8 and the WebView2 Runtime. Both are usually already part of Windows; if WebView2 is missing, the program offers to open its download page. The file is not digitally signed, so Windows may show a warning on the first start. Choose **More info → Run anyway**.
 
-Lista skrótów: **F1**.
+**To update**, close the program and replace the old file. Your notes stay where they are.
 
-## Gdzie są notatki
+## First steps
 
-- Notatki i załączniki: `Dokumenty\NotesOmega` (folder można zmienić w Ustawienia > Dane i kopie).
-- Ten sam plik dodany wiele razy jest w danych tylko raz.
-- Notatki usunięte na zawsze znikają z dysku przy zamykaniu programu (do tego czasu działa Ctrl+Z).
-- Miniatury filmów: `%LOCALAPPDATA%\NotesOmega\thumbs`, można je skasować, program zrobi nowe.
-- Położenie okna i pamięć podręczna: `%LOCALAPPDATA%\NotesOmega`.
-- Wersja przenośna: utwórz obok EXE pusty folder `NotesOmega-dane`, a wszystko będzie trzymane w nim.
+1. **Write**: **Ctrl+N** creates a note and **Ctrl+Shift+N** creates a code note. Notes are saved by themselves.
+2. **Insert**: type `/` in a note to add a heading, list, task list, table, code block, quote or date.
+3. **Add files**: drag pictures, videos and other files into the note, or paste them from the clipboard.
+4. **Organize**: put notes into notebooks, add tags and pin the important ones.
+5. **Find**: **Ctrl+P** searches all notes, **Ctrl+F** searches in the open one.
 
-## Budowanie
+Press **F1** for the full list of shortcuts.
 
-`build.bat` (potrzebne Node.js i .NET SDK), wynik w `dist\NotesOmega.exe`. Ikona: `npm run icon` w folderze `web`.
+## Features
 
-- `app\` - część w C#: okno, pliki, schowek, zasobnik (`MainForm.cs`), zapis danych (`Store.cs`), pliki bez powtórek i paczki ZIP (`Transfer.cs`), miniatury filmów (`Thumbs.cs`)
-- `web\src\` - interfejs: karty i układy (`main.js`), okno „Zapisz jako” (`saveas.js`), cofanie (`undo.js`), notatki (`rich.js`), swobodne obrazki i pliki (`objects.js`), podgląd dokumentu (`minimap.js`), eksport i import (`transfer.js`), kod (`code.js`), rozpoznawanie języków (`lang.js`), motywy (`themes.js`), teksty PL/EN (`i18n.js`)
+- **Tabs and layouts**: open notes in tabs, split the window in two and save a set of tabs as a layout
+- **Pictures, videos and files**: place them freely on the page and let the text flow around them; videos load only when you click them
+- **Files from your disk**: add a file, for example a configuration file, to a notebook. It stays in its place and the notebook keeps a shortcut to it
+- **Code**: automatic language detection, syntax colors, formatting and separate indentation settings for every language
+- **Undo everywhere**: **Ctrl+Z** works in notes, in the note list, in layouts and in settings, and every note has a version history
+- **Save as** (**F12**): TXT, BAT, INI and other text formats, including your own. The program shows which formats can hold everything in the note
+- **Export and import**: PDF, HTML, Markdown, TXT, and ZIP packages with notes and attachments
+- **Look**: themes, accent color and fonts of your choice, English or Polish interface
+
+## Where your notes are
+
+- Notes and attachments: `Documents\NotesOmega`. You can choose another folder in the settings.
+- A file added many times is stored only once.
+- Permanently deleted notes leave the disk when the program closes. Until then **Ctrl+Z** brings them back.
+- Window position, cache and video thumbnails: `%LOCALAPPDATA%\NotesOmega`.
+- **Portable use**: create an empty folder named `NotesOmega-dane` next to the EXE and everything will be kept in it.
+
+## Build from source
+
+Requires Node.js and the .NET SDK. Run `build.bat`; the result is `dist\NotesOmega.exe`.
+
+<details>
+<summary>Files in the project</summary>
+
+- `app\`: the Windows part in C#: window, files, clipboard and tray (`MainForm.cs`), storage (`Store.cs`), attachments and ZIP packages (`Transfer.cs`), video thumbnails (`Thumbs.cs`)
+- `web\src\`: the interface: tabs and layouts (`main.js`), Save as (`saveas.js`), undo (`undo.js`), notes (`rich.js`), pictures and files on the page (`objects.js`), document preview (`minimap.js`), export and import (`transfer.js`), code (`code.js`), language detection (`lang.js`), themes (`themes.js`), English and Polish texts (`i18n.js`)
+- Icon: `npm run icon` in the `web` folder
+
+</details>
+
+---
+
+Made by [Exoriem](https://github.com/Exoriem)
