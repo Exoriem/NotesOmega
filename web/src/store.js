@@ -28,8 +28,7 @@ export async function boot() {
   const get = n => { const v = parse(b[n]); if (v === undefined) bad.push(n); return v ?? null; };
   const st = get('settings') || {};
   S.set = { ...DEFAULTS, ...st, langs: { ...(st.langs || DEFAULTS.langs) }, langDef: { ...DEFAULTS.langDef, ...st.langDef } };
-  if (!b.settings && !/^pl/i.test(navigator.language)) S.set.lang = 'en';
-  if (!b.settings) S.set.lang = 'pl';
+  if (!b.settings) S.set.lang = /^pl/i.test(navigator.language) ? 'pl' : 'en'; // pierwsze uruchomienie: język Windows (MainForm.cs)
   if (!(st.v >= 2)) { // 1.1: tekst na całą szerokość i jedna kopia każdego pliku
     S.set.width = 'full'; S.set.v = 2; saveSettings(); await call('att.dedupe', 300 * 1048576).catch(() => {});
   }

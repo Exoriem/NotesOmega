@@ -96,7 +96,7 @@ const PAGES = {
       ...g('grpFiles', [['kFree', 'Alt'], ['kMagnet', 'Shift']]),
       ...g('grpView', [['split', 'Ctrl+\\'], ['sidebar', 'F8'], ['outline', 'F9'], ['focusMode', 'F11'], ['kZoom', 'Ctrl +', 'Ctrl −', 'Ctrl 0'], ['settings', 'Ctrl+,'], ['shortcuts', 'F1']])];
   }],
-  about: ['info', 'sAbout', () => Brand.about({ logo: 'logo.svg', name: 'NotesOmega', version: S.env.version, text: t('about'), built: t('builtOn'), open: () => call('url', 'https://github.com/Exoriem') })],
+  about: ['info', 'sAbout', () => Brand.about({ logo: 'logo.svg', name: 'NotesOmega', version: S.env.version, text: t('about'), built: t('builtOn'), open: () => call('url', 'https://github.com/Exoriem'), openRepo: () => call('url', 'https://github.com/Exoriem/NotesOmega') })],
 };
 // „Przywróć domyślne” jest jednym krokiem historii; układ okna, język i dane zostają
 const RESET = Object.keys(DEFAULTS).filter(k => !['lang', 'sidebar', 'sideW', 'outline', 'sort'].includes(k)), snap = o => structuredClone(Object.fromEntries(RESET.map(k => [k, o[k]])));

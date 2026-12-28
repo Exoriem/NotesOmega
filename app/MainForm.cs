@@ -31,7 +31,7 @@ namespace NotesOmega
         bool fixing, wasMin;
         FormWindowState lastState = FormWindowState.Normal;
 
-        bool En => cfg.Lang == "en";
+        bool En => (cfg.Lang != "" ? cfg.Lang : System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName) != "pl"; // zanim jest wybór: język Windows
         string L(string pl, string en) => En ? en : pl;
 
         public MainForm(HostConfig cfg, List<string> files, bool hidden)
